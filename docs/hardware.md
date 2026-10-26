@@ -124,6 +124,10 @@ During testing, both ends were plugged into the same machine (loopback).
 
 All of this was read and written with [`tools/ch9329-config.py`](../tools/ch9329-config.py).
 
+Every frame, in both directions, is `57 AB <addr> <cmd> <len> <data…> <sum>`, where `sum` is
+the low byte of the sum of all preceding bytes. The chip answers every command: with
+`cmd | 0x80` on success, or `cmd | 0xC0` plus an error code.
+
 `CMD_GET_INFO` (0x01) returns `38 01 01 00 00 00 00 00`:
 
 - Firmware version `0x38`, which is V1.8.
