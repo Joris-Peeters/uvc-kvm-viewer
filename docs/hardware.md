@@ -122,6 +122,8 @@ During testing, both ends were plugged into the same machine (loopback).
 
 #### Talking to the chip
 
+[Communication protocol](https://github.com/AaLl86/MiniKvm_public/blob/main/Specs/CH9329%20Chip%20Serial%20communication%20protocol%20(English).pdf)
+
 All of this was read and written with [`tools/ch9329-config.py`](../tools/ch9329-config.py).
 
 Every frame, in both directions, is `57 AB <addr> <cmd> <len> <data…> <sum>`, where `sum` is
@@ -169,7 +171,45 @@ Behaviour worth knowing:
 
 The cable shipped in work mode 0 at 9600 baud and now runs in work mode 2 at 115200.
 
+#### Input reports
+
+Measured on 2026-10-27 in loopback with `src/ch9329.c` and `evtest --grab`, in work mode 2:
+
+- The chip replies to every keyboard and mouse frame with status `00`. Sending one frame,
+  then waiting for its reply, gives a round trip of **4–8 ms at 115200** and about **23 ms at
+  9600**. Consecutive key events reach the target about 4 ms apart at 115200.
+- Absolute X/Y cover 0..4095 on the target's `ABS_X`/`ABS_Y`. The chip does no range
+  checking: it copies the 16-bit value from the frame into the USB report as is. The
+  descriptor declares each axis as a 13-bit field with logical range 0..4095, followed by 3
+  padding bits, so the target reads only the low 13 bits. Linux then clamps out-of-range
+  values:
+
+  | Sent | Bytes in report | Target reads (13 bits) | Linux `ABS_X` |
+  |---|---|---|---|
+  | 4095 | `ff 0f` | 4095 | 4095 |
+  | 4096 | `00 10` | 4096 | 4095 (clamped) |
+  | 8191 | `ff 1f` | 8191 | 4095 (clamped) |
+  | 8192 | `00 20` | 0 | 0 |
+  | 65535 | `ff ff` | 8191 | 4095 (clamped) |
+
+  Hosts that don't clamp can misbehave from 4096, and from 8192 the value wraps on every
+  host, so the sender must clamp to 4095.
+- Wheel: positive values scroll up (`REL_WHEEL` > 0), on both the absolute and the relative
+  mouse.
+- Relative moves arrive as sent, in steps of at most ±127.
+- `CMD_MEDIA` (0x03) with `02` + 3 bytes sets the consumer key bitmap, in the bit order of
+  the media interface's report descriptor (interface 1, report 2):
+  `E9 EA E2 CD B5 B6 B7 B8 | 18A 221 22A 223 224 225 226 227 | 183 196 192 19E 194 206 B2 B4`
+  (volume up, volume down, mute, play/pause, next, previous, stop, eject | mail, search,
+  bookmarks, home, back, forward, stop, refresh | media player, browser, calculator, lock,
+  file browser, minimize, record, rewind). `01` + 1 byte is report 1: bit 0 power, bit 1
+  sleep, bit 2 wake. Only volume up was tried.
+- With 7 keys held, the keyboard report carries ErrorRollOver (`01` × 6). Linux ignores
+  that report, so the 7th key appears once another key is released.
+
 #### Datasheet facts that matter (CH9329DS1 V1.1)
+
+[Datasheet](https://www.wch-ic.com/download/file?id=277)
 
 | Work mode | MODE1/MODE0 pins | USB function |
 |---|---|---|
