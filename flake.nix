@@ -20,6 +20,7 @@
               ./meson.build
               ./meson.options
               ./src
+              ./tests
               ./third_party
               ./data
             ];
@@ -33,6 +34,8 @@
           buildInputs = with pkgs; [
             sdl3
             sdl3-ttf
+            libjpeg_turbo
+            inih
           ];
           mesonFlags = [ (pkgs.lib.mesonOption "font_path" (interFont pkgs)) ];
           doCheck = true;
@@ -51,6 +54,7 @@
             sdl3
             sdl3-ttf
             libjpeg_turbo
+            inih
           ];
           packages = with pkgs; [
             v4l-utils # v4l2-ctl

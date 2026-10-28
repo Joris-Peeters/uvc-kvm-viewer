@@ -1,4 +1,4 @@
-#include "config.h"
+#include "build_config.h"
 
 #include <math.h>
 

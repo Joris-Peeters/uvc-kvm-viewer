@@ -18,6 +18,8 @@ app_c_args = cc.get_supported_arguments('-Wconversion')
 
 sdl3_dep = dependency('sdl3', version: '>= 3.2.0')
 sdl3_ttf_dep = dependency('sdl3-ttf', version: '>= 3.2.0')
+turbojpeg_dep = dependency('libturbojpeg', version: '>= 3.0')
+inih_dep = dependency('inih')
 threads_dep = dependency('threads')
 m_dep = cc.find_library('m', required: false)
 
@@ -34,18 +36,23 @@ conf.set_quoted('APP_NAME', 'UVC KVM Viewer') # as in the .desktop file
 conf.set_quoted('APP_ID', app_id)
 conf.set_quoted('APP_VERSION', meson.project_version())
 conf.set_quoted('FONT_PATH', font_path)
-configure_file(output: 'config.h', configuration: conf)
+configure_file(output: 'build_config.h', configuration: conf)
+
+src_inc = include_directories('src', 'src/dev', 'src/input', 'src/ui')
 
 executable(meson.project_name(),
   'src/main.c',
-  'src/ui.c',
-  'src/ch9329.c',
-  'src/ch9329_proto.c',
-  'src/serial.c',
+  'src/ui/ui.c',
+  'src/dev/ch9329.c',
+  'src/dev/ch9329_proto.c',
+  'src/dev/serial.c',
   c_args: app_c_args,
+  include_directories: src_inc,
   dependencies: [sdl3_dep, sdl3_ttf_dep, threads_dep, m_dep, microui_dep],
   install: true,
 )
+
+subdir('tests')
 
 desktop_file = files('data' / app_id + '.desktop')
 install_data(desktop_file, install_dir: get_option('datadir') / 'applications')
