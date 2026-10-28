@@ -1,4 +1,6 @@
 build/
 result
 reference/
+datasheets/
 CLAUDE.local.md
+.vscode/

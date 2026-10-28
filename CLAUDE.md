@@ -5,13 +5,17 @@ UVC capture card (V4L2). Keyboard and mouse go to the target over a serial port 
 or any device that speaks its protocol. It is meant to be packaged for the AUR first, then
 maybe nixpkgs and Debian.
 
-Status: early. There is no application code yet.
+Status: early. The app is a Hello World window (`src/main.c`). The CH9329 driver exists but
+nothing uses it yet, and there is no video code.
 
 ## Stack and constraints
 
-- C23, built with Meson. Build it warning-free with `-Wall -Wextra`.
+- C23, built with Meson. Build it warning-free with `-Wall -Wextra -Wconversion`.
 - SDL3 handles the window, input, rendering and audio, on Wayland or X11.
-- microui provides the GUI. It is vendored in `third_party/microui/`.
+- microui provides the GUI. It is vendored in `third_party/microui/` and built without our
+  warning flags. `src/ui.c` connects it to SDL.
+- SDL3_ttf draws the text, using the Inter font from the path in the `font_path` Meson option.
+  Do not use fontconfig.
 - Use V4L2 and the serial port directly through the kernel interfaces. Do not use libv4l or
   GStreamer.
 - libjpeg-turbo decodes MJPEG.
@@ -20,13 +24,29 @@ Status: early. There is no application code yet.
 ## Development
 
 ```sh
-nix develop                 # or install: sdl3 libjpeg-turbo meson ninja pkg-config
-meson setup build
+nix develop                 # or install: sdl3 sdl3_ttf Inter libjpeg-turbo meson ninja pkg-config
+meson setup build -Dwerror=true
 meson compile -C build
 meson test -C build
+./build/uvc-kvm-viewer
 ```
 
-Run `nix develop` to also get `v4l2-ctl`, `lsusb` and `evtest`.
+Run `nix develop` to also get `v4l2-ctl`, `lsusb`, `evtest` and `desktop-file-validate`.
+It also sets `UVC_KVM_VIEWER_FONT`, which overrides `font_path` at run time. `nix build` makes
+a package-style build.
+
+`werror` is off by default so that distro builds do not break on new compiler warnings. Use it
+during development.
+
+The app ID is `xyz.jpsystems.uvc-kvm-viewer`. It names the .desktop file in `data/` and is the
+Wayland app_id. Do not change it.
+
+## Design and code layout
+
+- `docs/design.md` is the spec: connect flow, session behaviour, shortcuts, overlays,
+  settings and the config file. Keep it in sync when behaviour changes.
+- `docs/architecture.md` gives the module map, layering rules and threads. Put new code
+  where it says, and update the map when adding a module.
 
 ## Design goals
 

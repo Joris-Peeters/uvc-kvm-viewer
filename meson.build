@@ -1,0 +1,56 @@
+project('uvc-kvm-viewer', 'c',
+  version: '0.1.0',
+  meson_version: '>= 1.4.0',
+  default_options: [
+    'c_std=c23',
+    'warning_level=2', # -Wall -Wextra
+    'buildtype=debugoptimized',
+    'b_ndebug=if-release',
+  ],
+)
+
+app_id = 'xyz.jpsystems.uvc-kvm-viewer'
+
+cc = meson.get_compiler('c')
+# Not a project argument, so it does not apply to vendored code. -Werror is left to
+# -Dwerror=true, so a new warning from a future compiler does not break distro builds.
+app_c_args = cc.get_supported_arguments('-Wconversion')
+
+sdl3_dep = dependency('sdl3', version: '>= 3.2.0')
+sdl3_ttf_dep = dependency('sdl3-ttf', version: '>= 3.2.0')
+threads_dep = dependency('threads')
+m_dep = cc.find_library('m', required: false)
+
+subdir('third_party/microui')
+
+fs = import('fs')
+font_path = get_option('font_path')
+if not fs.is_file(font_path)
+  warning('Inter font not found at @0@; set -Dfont_path to its location on the target system'.format(font_path))
+endif
+
+conf = configuration_data()
+conf.set_quoted('APP_NAME', 'UVC KVM Viewer') # as in the .desktop file
+conf.set_quoted('APP_ID', app_id)
+conf.set_quoted('APP_VERSION', meson.project_version())
+conf.set_quoted('FONT_PATH', font_path)
+configure_file(output: 'config.h', configuration: conf)
+
+executable(meson.project_name(),
+  'src/main.c',
+  'src/ui.c',
+  'src/ch9329.c',
+  'src/ch9329_proto.c',
+  'src/serial.c',
+  c_args: app_c_args,
+  dependencies: [sdl3_dep, sdl3_ttf_dep, threads_dep, m_dep, microui_dep],
+  install: true,
+)
+
+desktop_file = files('data' / app_id + '.desktop')
+install_data(desktop_file, install_dir: get_option('datadir') / 'applications')
+
+desktop_file_validate = find_program('desktop-file-validate', required: false)
+if desktop_file_validate.found()
+  test('desktop-file', desktop_file_validate, args: desktop_file)
+endif

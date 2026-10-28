@@ -25,7 +25,27 @@ Not yet functional.
 
 ## Building
 
-TBD.
+You need a C23 compiler (GCC 13 or newer), Meson 1.4 or newer, Ninja, pkg-config, SDL3,
+SDL3_ttf and the [Inter](https://rsms.me/inter/) font.
+
+```sh
+meson setup build
+meson compile -C build
+meson test -C build
+meson install -C build
+```
+
+The app loads Inter from the path in the `font_path` option. The default is
+`/usr/share/fonts/inter/InterVariable.ttf`, where Arch's `inter-font` package puts it.
+On other distributions, set it to wherever Inter is installed:
+
+```sh
+meson setup build -Dfont_path=/path/to/InterVariable.ttf
+```
+
+The `UVC_KVM_VIEWER_FONT` environment variable overrides this path at run time.
+
+With Nix: `nix build` builds the package, and `nix develop` gives a development shell.
 
 ## Device permissions
 

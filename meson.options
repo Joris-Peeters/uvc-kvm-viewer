@@ -1,0 +1,2 @@
+option('font_path', type: 'string', value: '/usr/share/fonts/inter/InterVariable.ttf',
+  description: 'Inter font file used for the UI (the UVC_KVM_VIEWER_FONT environment variable overrides it at run time)')
