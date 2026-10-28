@@ -58,3 +58,17 @@ fail:
     errno = saved;
     return -1;
 }
+
+int serial_set_baud(int fd, int baud)
+{
+    speed_t speed = baud_constant(baud);
+    if (speed == B0) {
+        errno = EINVAL;
+        return -1;
+    }
+    struct termios t;
+    if (tcgetattr(fd, &t) < 0 || cfsetspeed(&t, speed) < 0 || tcsetattr(fd, TCSANOW, &t) < 0)
+        return -1;
+    tcflush(fd, TCIOFLUSH);
+    return 0;
+}

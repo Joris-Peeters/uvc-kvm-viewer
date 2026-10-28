@@ -7,4 +7,7 @@
 // or -1 with errno set.
 int serial_open(const char *path, int baud);
 
+// Changes the rate of an open port and drops any data in flight. Returns 0, or -1 with errno set.
+int serial_set_baud(int fd, int baud);
+
 #endif

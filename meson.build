@@ -42,13 +42,22 @@ src_inc = include_directories('src', 'src/dev', 'src/input', 'src/ui')
 
 executable(meson.project_name(),
   'src/main.c',
+  'src/util.c',
+  'src/inidoc.c',
+  'src/config.c',
+  'src/input/keymap.c',
   'src/ui/ui.c',
+  'src/dev/audio.c',
+  'src/dev/capture.c',
   'src/dev/ch9329.c',
   'src/dev/ch9329_proto.c',
+  'src/dev/decode.c',
+  'src/dev/devscan.c',
+  'src/dev/format.c',
   'src/dev/serial.c',
   c_args: app_c_args,
   include_directories: src_inc,
-  dependencies: [sdl3_dep, sdl3_ttf_dep, threads_dep, m_dep, microui_dep],
+  dependencies: [sdl3_dep, sdl3_ttf_dep, turbojpeg_dep, inih_dep, threads_dep, m_dep, microui_dep],
   install: true,
 )
 
