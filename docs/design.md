@@ -35,7 +35,8 @@ The command line only takes `--help` and `--version`. Everything else lives in t
 - Otherwise, or when no known setup is present, it shows the connect panel.
 
 The **Disconnect** action (Host+D) always returns to the connect panel, so auto-start never
-locks the user into one setup.
+locks the user into one setup. Returning to the connect panel, by disconnecting or because a
+device was unplugged, leaves fullscreen.
 
 ## Connect panel
 

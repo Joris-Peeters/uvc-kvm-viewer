@@ -522,6 +522,8 @@ static void enter_connect(app *a) {
     if (card < 0 && a->devs.ncards)
         card = 0;
     app_select_card(a, card);
+    if (a->st.fullscreen)
+        SDL_SetWindowFullscreen(a->window, false); // the connect panel is a windowed dialog
     set_title(a);
     update_grab(a);
     update_cursor(a);
