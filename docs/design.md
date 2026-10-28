@@ -300,7 +300,11 @@ The app follows the XDG base directory spec.
 | `$XDG_STATE_HOME/uvc-kvm-viewer/state.ini` (default `~/.local/state/…`) | Window size and position, last pinned toolbar state |
 
 `config.ini` is written by the app, but it stays readable and can be edited by hand while the
-app is closed. Unknown keys are kept.
+app is closed. Unknown keys and sections are kept. Comments are not: the app rewrites the file
+without them.
+
+Each known setup is a section of its own, `[setup.1]`, `[setup.2]` and so on. The app renumbers
+them on every save, most recently used first, so the numbers carry no meaning.
 
 ```ini
 [settings]
@@ -316,7 +320,7 @@ target_layout = us
 paste_confirm_above = 1000
 audio = true
 
-[setup]
+[setup.1]
 video = /dev/v4l/by-id/usb-MACROSILICON_USB_Video-video-index0
 serial = /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0
 width = 1920
@@ -326,8 +330,7 @@ baud = auto
 detected_baud = 115200
 last_used = 2026-10-28T21:14:03Z
 
-; A second setup. These two paths are made up for the example.
-[setup]
+[setup.2]
 video = /dev/v4l/by-id/usb-Example_KVM-video-index0
 serial = /dev/serial/by-id/usb-Example_KVM-if00
 width = 1280
@@ -339,4 +342,4 @@ last_used = 2026-10-20T08:02:41Z
 ```
 
 `baud` is `auto` or a fixed rate. `detected_baud` is what the last probe found, and is tried
-first next time.
+first next time. The paths of the second setup are made up for the example.
