@@ -1,9 +1,13 @@
 #include "build_config.h"
 
-#include <math.h>
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
 
 #include <SDL3/SDL.h>
 
+#include "app.h"
+#include "config.h"
 #include "ui.h"
 
 #define FONT_ENV "UVC_KVM_VIEWER_FONT" // overrides the font path chosen at build time
@@ -20,38 +24,36 @@ static float display_scale(SDL_Window *window)
     return scale > 0.0f ? scale : 1.0f;
 }
 
-static int px(int v, float scale)
+static void usage(FILE *out)
 {
-    return (int)lroundf((float)v * scale);
+    fprintf(out, "Usage: %s [--help] [--version]\n\n"
+                 "View and control another computer through a USB capture card and a CH9329\n"
+                 "keyboard/mouse adapter. Everything else is set in the app and saved in\n"
+                 "$XDG_CONFIG_HOME/uvc-kvm-viewer/config.ini.\n",
+            "uvc-kvm-viewer");
 }
 
-static void build_frame(mu_Context *ctx, float scale, int *clicks)
+int main(int argc, char **argv)
 {
-    char buf[64];
-
-    mu_begin(ctx);
-    // microui only uses the rect when the window first opens.
-    mu_Rect rect = mu_rect(px(20, scale), px(20, scale), px(320, scale), px(180, scale));
-    if (mu_begin_window_ex(ctx, "Hello", rect, MU_OPT_NOCLOSE)) {
-        mu_layout_row(ctx, 1, (int[]){-1}, 0);
-        mu_label(ctx, "Hello, world!");
-        if (mu_button(ctx, "Click me"))
-            (*clicks)++;
-        SDL_snprintf(buf, sizeof buf, "Clicked %d times", *clicks);
-        mu_label(ctx, buf);
-        SDL_snprintf(buf, sizeof buf, "Video driver: %s", SDL_GetCurrentVideoDriver());
-        mu_label(ctx, buf);
-        mu_end_window(ctx);
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) {
+            usage(stdout);
+            return 0;
+        }
+        if (!strcmp(argv[i], "--version")) {
+            printf("%s %s\n", APP_NAME, APP_VERSION);
+            return 0;
+        }
+        fprintf(stderr, "Unknown option: %s\n", argv[i]);
+        usage(stderr);
+        return 2;
     }
-    mu_end(ctx);
-}
 
-int main(void)
-{
     int status = 1;
     SDL_Window *window = nullptr;
     SDL_Renderer *renderer = nullptr;
     ui *u = nullptr;
+    app *a = nullptr;
 
     SDL_SetAppMetadata(APP_NAME, APP_VERSION, APP_ID); // also the Wayland app_id
     // SDL picks XWayland on compositors without the fifo-v1 protocol (such as niri), which
@@ -62,50 +64,52 @@ int main(void)
         SDL_Log("SDL_Init: %s", SDL_GetError());
         return 1;
     }
-    if (!SDL_CreateWindowAndRenderer(APP_NAME, 800, 500, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY,
-                                     &window, &renderer)) {
+
+    window_state ws;
+    state_load(&ws);
+    if (!ws.width || !ws.height) {
+        ws.width = 1280;
+        ws.height = 720;
+    }
+    if (!SDL_CreateWindowAndRenderer(APP_NAME, ws.width, ws.height,
+                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer)) {
         SDL_Log("Cannot create window: %s", SDL_GetError());
         goto out;
     }
-    SDL_SetRenderVSync(renderer, 1);
+    if (ws.has_position && strcmp(SDL_GetCurrentVideoDriver(), "wayland") != 0)
+        SDL_SetWindowPosition(window, ws.x, ws.y);
+    // No VSync: a present that waits for the display would hold up input handling, and on
+    // Wayland the compositor never tears anyway. Frames are only drawn when something changed.
+    SDL_SetRenderVSync(renderer, SDL_RENDERER_VSYNC_DISABLED);
 
-    float scale = display_scale(window);
     const char *font = font_path();
-    u = ui_create(renderer, font, scale);
+    u = ui_create(renderer, font, display_scale(window));
     if (!u) {
         SDL_Log("Cannot load font %s: %s (set %s to override)", font, SDL_GetError(), FONT_ENV);
         goto out;
     }
 
-    // Only redraw after events: nothing changes on its own yet.
-    int clicks = 0;
-    bool running = true;
-    while (running) {
-        build_frame(ui_context(u), scale, &clicks);
-        SDL_SetRenderDrawColor(renderer, 20, 20, 20, 255);
-        SDL_RenderClear(renderer);
-        ui_draw(u);
-        SDL_RenderPresent(renderer);
-
+    a = app_create(window, renderer, u, &ws);
+    app_start(a);
+    while (app_running(a)) {
+        app_render(a);
         SDL_Event e;
-        if (!SDL_WaitEvent(&e)) {
-            SDL_Log("SDL_WaitEvent: %s", SDL_GetError());
-            goto out;
+        if (!SDL_WaitEventTimeout(&e, app_timeout_ms(a))) {
+            app_tick(a);
+            continue;
         }
-        do {
-            switch (e.type) {
-            case SDL_EVENT_QUIT: running = false; break;
-            case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
-                scale = display_scale(window);
-                ui_set_scale(u, scale);
-                break;
-            default: ui_handle_event(u, &e); break;
-            }
-        } while (SDL_PollEvent(&e));
+        do
+            app_handle_event(a, &e);
+        while (app_running(a) && SDL_PollEvent(&e));
+        app_tick(a);
     }
+    app_window_state(a, &ws);
+    if (!state_save(&ws))
+        SDL_Log("Cannot save the window state: %s", strerror(errno));
     status = 0;
 
 out:
+    app_destroy(a); // releases everything on the target before closing the serial port
     ui_destroy(u);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

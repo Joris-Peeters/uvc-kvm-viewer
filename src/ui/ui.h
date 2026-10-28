@@ -29,4 +29,10 @@ void ui_handle_event(ui *u, const SDL_Event *event);
 // Draws the frame built since the last mu_begin. Leaves the clip rect unset.
 void ui_draw(ui *u);
 
+// Whether a window of the last frame covers this point, in render coordinates. Mouse events
+// there are for the UI, not the target.
+bool ui_hit(ui *u, float x, float y);
+
+float ui_scale(ui *u);
+
 #endif

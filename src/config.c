@@ -36,7 +36,7 @@ const config_option config_options[] = {
     BOOL("General", notifications, "Show notifications"),
     CHOICE("Input", host_key, "Host key", host_names, host_labels),
     CHOICE("Input", mouse_mode, "Mouse mode", mouse_names, mouse_labels),
-    BOOL("Input", hide_cursor, "Hide the cursor over the video (absolute mode)"),
+    BOOL("Input", hide_cursor, "Hide the cursor over the video"),
     CHOICE("Input", system_shortcuts, "Send Super, Alt+Tab and similar", grab_names, grab_labels),
     {"Input", "target_layout", "Target keyboard layout", OPT_CHOICE, offsetof(settings, target_layout), nullptr,
      nullptr, 0, 0, 0},

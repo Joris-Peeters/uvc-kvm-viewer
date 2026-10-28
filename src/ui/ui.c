@@ -247,3 +247,19 @@ void ui_draw(ui *u)
     }
     SDL_SetRenderClipRect(r, nullptr);
 }
+
+bool ui_hit(ui *u, float x, float y)
+{
+    // The root list of the last frame stays valid until the next mu_begin.
+    for (int i = 0; i < u->mu.root_list.idx; i++) {
+        mu_Rect r = u->mu.root_list.items[i]->rect;
+        if (x >= (float)r.x && y >= (float)r.y && x < (float)(r.x + r.w) && y < (float)(r.y + r.h))
+            return true;
+    }
+    return false;
+}
+
+float ui_scale(ui *u)
+{
+    return u->scale;
+}
