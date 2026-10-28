@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=UVC KVM Viewer
+Comment=View and control another computer through a USB KVM
+Exec=uvc-kvm-viewer
+Icon=video-display
+Terminal=false
+Categories=Utility;
+Keywords=KVM;capture;remote;CH9329;
