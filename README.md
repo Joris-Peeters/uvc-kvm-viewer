@@ -21,12 +21,14 @@ CH9329-protocol serial HID controller. Such devices include:
 
 ## Status
 
-Not yet functional.
+Early, but complete: the connect panel, video, keyboard and mouse, paste, the toolbar and every
+overlay in [docs/design.md](docs/design.md) are built. It has been tested with the hardware
+listed in [docs/hardware.md](docs/hardware.md); other devices may need fixes.
 
 ## Building
 
 You need a C23 compiler (GCC 13 or newer), Meson 1.4 or newer, Ninja, pkg-config, SDL3,
-SDL3_ttf and the [Inter](https://rsms.me/inter/) font.
+SDL3_ttf, libjpeg-turbo (3.0 or newer), inih and the [Inter](https://rsms.me/inter/) font.
 
 ```sh
 meson setup build

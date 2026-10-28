@@ -1,8 +1,8 @@
 # Design
 
 This document says how uvc-kvm-viewer behaves: what the user sees, what each shortcut does and
-which settings exist. It is the spec for the app. Most of it is not built yet. The code layout
-is in [architecture.md](architecture.md).
+which settings exist. It is the spec for the app. The code layout is in
+[architecture.md](architecture.md).
 
 ## Overview
 
@@ -208,6 +208,9 @@ Ctrl can pick another key.
 
 The shortcut list (Host+/), the toolbar tooltips and this table all come from one action table
 in the code, so they cannot disagree.
+
+Shortcut letters follow the host's keyboard layout: on AZERTY, Host+Q is the key labelled Q.
+Keys sent to the target are positions, so the target's own layout decides what they type.
 
 ## UI elements
 

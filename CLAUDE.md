@@ -5,26 +5,28 @@ UVC capture card (V4L2). Keyboard and mouse go to the target over a serial port 
 or any device that speaks its protocol. It is meant to be packaged for the AUR first, then
 maybe nixpkgs and Debian.
 
-Status: early. The app is a Hello World window (`src/main.c`). The CH9329 driver exists but
-nothing uses it yet, and there is no video code.
+Status: early. Every module in `docs/architecture.md` exists and the app does what
+`docs/design.md` describes, but it has only been tested with the hardware in `docs/hardware.md`.
 
 ## Stack and constraints
 
 - C23, built with Meson. Build it warning-free with `-Wall -Wextra -Wconversion`.
 - SDL3 handles the window, input, rendering and audio, on Wayland or X11.
 - microui provides the GUI. It is vendored in `third_party/microui/` and built without our
-  warning flags. `src/ui.c` connects it to SDL.
+  warning flags. `src/ui/ui.c` connects it to SDL.
 - SDL3_ttf draws the text, using the Inter font from the path in the `font_path` Meson option.
   Do not use fontconfig.
 - Use V4L2 and the serial port directly through the kernel interfaces. Do not use libv4l or
   GStreamer.
 - libjpeg-turbo decodes MJPEG.
+- inih reads the config files (`src/inidoc.c` adds the writer). Use the system library, not a
+  vendored copy, and do not rely on its compile-time options.
 - Do not add other runtime dependencies without discussing it first. Linux-only APIs are fine.
 
 ## Development
 
 ```sh
-nix develop                 # or install: sdl3 sdl3_ttf Inter libjpeg-turbo meson ninja pkg-config
+nix develop                 # or install: sdl3 sdl3_ttf Inter libjpeg-turbo inih meson ninja pkg-config
 meson setup build -Dwerror=true
 meson compile -C build
 meson test -C build
