@@ -32,6 +32,7 @@ struct app {
     devscan_result devs;
     devscan_watch *watch;
     bool running, dirty;
+    bool ui_input; // microui got input since the last frame
 
     Uint32 ev_frame, ev_link, ev_hotplug;
     atomic_bool frame_pending, link_pending, hotplug_pending;
@@ -47,7 +48,6 @@ struct app {
     capture_state cap_state; // as last seen, to notice changes
     ch9329 *link;
     ch9329_link link_state;
-    bool link_was_ok;
     int usb_switch;
     audio *aud;
     SDL_Texture *tex;
@@ -59,11 +59,10 @@ struct app {
     float mouse_x, mouse_y;   // render coordinates; negative while the pointer is outside
     bool cursor_hidden;
     bool toolbar_toggled;     // Host+T flipped the configured toolbar state
-    bool toolbar_revealed;    // auto mode: the pointer is at the top edge or on the toolbar
+    bool toolbar_revealed;    // fullscreen: the pointer is at the top edge or on the toolbar
     float toolbar_from, toolbar_to;
     int64_t toolbar_anim_start;
     paste *paste;
-    char *pending_paste;
     int64_t paste_next_poll;
     int64_t info_next;
     notify_queue notes;
@@ -187,7 +186,6 @@ static const char *open_error(int err) {
 static ch9329 *open_ch9329(app *a, const char *path, const setup *st, char *err, size_t n) {
     ch9329_config cfg = {
         .path = path,
-        .baud = st ? st->baud : 0,
         .preferred_baud = st ? st->detected_baud : 0,
         .variant = CH9329_VARIANT_AUTO,
         .notify = on_link_notify,
@@ -208,6 +206,13 @@ static const setup *setup_for_port(app *a, const char *video, const char *serial
     return st;
 }
 
+// Passes an event to microui. The next frame is built twice; see app_render.
+static void ui_input(app *a, const SDL_Event *e) {
+    ui_handle_event(a->u, e);
+    a->ui_input = true;
+    a->dirty = true;
+}
+
 // --- Window, cursor, keyboard grab -------------------------------------------------------
 
 static void update_grab(app *a) {
@@ -217,8 +222,12 @@ static void update_grab(app *a) {
     SDL_SetWindowKeyboardGrab(a->window, want);
 }
 
+// The video area: the window, minus the toolbar when it sits above the video.
 static input_rect video_rect(const app *a) {
-    return input_video_rect((float)a->st.win_w, (float)a->st.win_h, a->tex_w, a->tex_h);
+    int top = a->st.toolbar_docked ? view_toolbar_height(ui_context(a->u)) : 0;
+    input_rect r = input_video_rect((float)a->st.win_w, (float)(a->st.win_h - top), a->tex_w, a->tex_h);
+    r.y += (float)top;
+    return r;
 }
 
 static bool pointer_over_ui(app *a) {
@@ -264,15 +273,12 @@ static void release_capture(app *a) {
 static void release_all(app *a) {
     if (a->link)
         ch9329_release_all(a->link);
-    SDL_Scancode host = a->in.host;
-    input_init(&a->in, host);
+    input_reset(&a->in);
 }
 
 // --- Paste -------------------------------------------------------------------------------
 
 static void paste_progress(app *a) {
-    a->st.paste_done = paste_done(a->paste);
-    a->st.paste_total = paste_total(a->paste);
     notify_push(&a->notes, NOTE_INFO, NOTE_KEY_PASTE, now_ns(), NOTIFY_FOREVER, "Pasting %d/%d. Press any key to cancel.",
                 paste_done(a->paste), paste_total(a->paste));
     a->dirty = true;
@@ -299,12 +305,18 @@ static void paste_finish(app *a, const char *why) {
         ch9329_release_all(a->link); // keys still held by the paste
 }
 
-static void paste_begin(app *a, const char *text) {
-    release_all(a);
-    a->paste = paste_create(text, a->cfg.settings.target_layout);
-    a->st.pasting = true;
-    a->paste_next_poll = 0;
-    paste_progress(a);
+static void start_paste(app *a) {
+    char *text = SDL_GetClipboardText();
+    if (!text || !*text) {
+        say(a, NOTE_INFO, NOTE_KEY_PASTE, "The clipboard has no text.");
+    } else {
+        release_all(a);
+        a->paste = paste_create(text, a->cfg.settings.target_layout);
+        a->st.pasting = true;
+        a->paste_next_poll = 0;
+        paste_progress(a);
+    }
+    SDL_free(text);
 }
 
 // --- Overlays ----------------------------------------------------------------------------
@@ -315,21 +327,12 @@ static void open_overlay(app *a, overlay ov) {
     release_all(a);
     release_capture(a);
     a->st.overlay = ov;
-    if (ov == OVERLAY_SETTINGS)
-        SDL_StartTextInput(a->window); // for the number field
-    else
-        SDL_StopTextInput(a->window);
     a->info_next = 0;
     a->dirty = true;
 }
 
 void app_close_overlay(app *a) {
-    if (a->st.overlay == OVERLAY_CONFIRM_PASTE) {
-        free(a->pending_paste);
-        a->pending_paste = nullptr;
-    }
     a->st.overlay = OVERLAY_NONE;
-    SDL_StopTextInput(a->window);
     a->dirty = true;
 }
 
@@ -342,14 +345,18 @@ static void toggle_overlay(app *a, overlay ov) {
 
 // --- Toolbar -----------------------------------------------------------------------------
 
+// Whether the setting has the toolbar on in the current window mode, flipped by Host+T.
+static bool toolbar_enabled(const app *a) {
+    int setting = a->cfg.settings.toolbar;
+    bool on = setting == TOOLBAR_ALWAYS || (setting == TOOLBAR_WINDOWED && !a->st.fullscreen);
+    return on != a->toolbar_toggled;
+}
+
+// In a window the toolbar sits above the video; in fullscreen it slides in at the top edge.
 static bool toolbar_wanted(const app *a) {
-    if (a->st.mode != APP_SESSION)
+    if (a->st.mode != APP_SESSION || !toolbar_enabled(a))
         return false;
-    switch (a->cfg.settings.toolbar) {
-    case TOOLBAR_SHOWN: return !a->toolbar_toggled;
-    case TOOLBAR_OFF: return a->toolbar_toggled;
-    default: return a->st.toolbar_pinned || a->toolbar_revealed;
-    }
+    return !a->st.fullscreen || a->toolbar_revealed;
 }
 
 static float toolbar_target(const app *a) {
@@ -358,6 +365,14 @@ static float toolbar_target(const app *a) {
 
 static void update_toolbar(app *a) {
     float target = toolbar_target(a);
+    a->st.toolbar_docked = !a->st.fullscreen && target == 0.0f;
+    if (!a->st.fullscreen) {
+        // No sliding in a window: the video moves with the toolbar.
+        a->st.toolbar_offset = a->toolbar_from = a->toolbar_to = target;
+        a->st.toolbar_visible = target == 0.0f;
+        a->dirty = true;
+        return;
+    }
     if (target == a->toolbar_to)
         return;
     a->toolbar_from = a->st.toolbar_offset;
@@ -514,8 +529,8 @@ static void enter_connect(app *a) {
 
 // --- Session -----------------------------------------------------------------------------
 
-static void open_link(app *a) {
-    a->st.link_error[0] = '\0';
+// Opens the session's serial port, or takes over the connect panel's probe of it.
+static bool open_link(app *a, char *err, size_t n) {
     a->link_state = CH9329_LINK_NO_REPLY;
     a->usb_switch = -1;
     if (a->probe && !strcmp(a->probe_path, a->serial)) {
@@ -524,30 +539,24 @@ static void open_link(app *a) {
         a->probe_path[0] = '\0';
     } else {
         close_probe(a);
-        a->link = open_ch9329(a, a->serial, config_find_setup(&a->cfg, a->video, a->serial), a->st.link_error,
-                              sizeof a->st.link_error);
-        if (!a->link)
-            say(a, NOTE_ERROR, NOTE_KEY_LINK, "%s", a->st.link_error);
+        a->link = open_ch9329(a, a->serial, config_find_setup(&a->cfg, a->video, a->serial), err, n);
     }
     if (a->link) {
         ch9329_set_mouse_mode(a->link, a->st.mouse_mode == MOUSE_RELATIVE ? CH9329_MOUSE_REL : CH9329_MOUSE_ABS);
         ch9329_get_status(a->link, &a->st.link);
         a->link_state = a->st.link.link;
-        a->link_was_ok = a->link_state == CH9329_LINK_OK;
-        a->st.link_was_ok = a->link_was_ok;
+        a->st.link_was_ok = a->link_state == CH9329_LINK_OK;
     }
-    a->st.have_link = a->link != nullptr;
+    return a->link != nullptr;
 }
 
 static void close_link(app *a) {
     ch9329_close(a->link);
     a->link = nullptr;
-    a->st.have_link = false;
 }
 
 static bool open_capture(app *a, char *err, size_t n) {
     a->cap = capture_open(a->video, &a->fmt, on_frame_notify, a, err, n);
-    a->st.have_capture = a->cap != nullptr;
     if (a->cap) {
         capture_get_status(a->cap, &a->st.capture);
         a->cap_state = a->st.capture.state;
@@ -576,14 +585,13 @@ static void close_audio(app *a) {
 }
 
 static void refresh_session_pointers(app *a) {
-    int ci = devscan_find_card(&a->devs, a->video), pi = devscan_find_port(&a->devs, a->serial);
+    int ci = devscan_find_card(&a->devs, a->video);
     a->st.card = ci >= 0 ? &a->devs.cards[ci] : nullptr;
-    a->st.port = pi >= 0 ? &a->devs.ports[pi] : nullptr;
     a->st.setup = config_find_setup(&a->cfg, a->video, a->serial);
 }
 
 // Starts a session. Returns false, with the reason in the connect panel, if the capture card
-// cannot be used. A serial port that cannot be opened is not a reason to stop.
+// or the serial port cannot be opened. A chip that does not answer yet is not a reason to stop.
 static bool start_session(app *a, const char *video, const char *serial, int w, int h, int fps) {
     connect_state *c = &a->st.connect;
     int ci = devscan_find_card(&a->devs, video);
@@ -599,6 +607,12 @@ static bool start_session(app *a, const char *video, const char *serial, int w, 
     copy_str(a->serial, sizeof a->serial, serial);
     if (!open_capture(a, c->error, sizeof c->error))
         return false;
+    a->st.mouse_mode = a->cfg.settings.mouse_mode;
+    if (!open_link(a, c->error, sizeof c->error)) {
+        capture_close(a->cap);
+        a->cap = nullptr;
+        return false;
+    }
     c->error[0] = '\0';
 
     setup *st = config_touch_setup(&a->cfg, video, serial, (int64_t)time(nullptr));
@@ -609,7 +623,6 @@ static bool start_session(app *a, const char *video, const char *serial, int w, 
 
     a->st.mode = APP_SESSION;
     a->st.overlay = OVERLAY_NONE;
-    a->st.mouse_mode = a->cfg.settings.mouse_mode;
     a->st.mouse_captured = false;
     a->toolbar_toggled = false;
     a->toolbar_revealed = false;
@@ -617,7 +630,6 @@ static bool start_session(app *a, const char *video, const char *serial, int w, 
     refresh_session_pointers(a);
     device_label(a, video, serial, a->st.setup_label, sizeof a->st.setup_label);
     input_init(&a->in, host_scancode(a->cfg.settings.host_key));
-    open_link(a);
     open_audio(a);
     if (a->cfg.settings.start_fullscreen)
         SDL_SetWindowFullscreen(a->window, true);
@@ -632,21 +644,17 @@ static void end_session(app *a) {
     if (a->st.mode != APP_SESSION)
         return;
     paste_finish(a, "Paste stopped");
-    free(a->pending_paste);
-    a->pending_paste = nullptr;
     release_capture(a);
     close_link(a); // releases everything on the target first
     close_audio(a);
     capture_close(a->cap);
     a->cap = nullptr;
-    a->st.have_capture = false;
     if (a->tex)
         SDL_DestroyTexture(a->tex);
     a->tex = nullptr;
     a->tex_w = a->tex_h = 0;
     a->st.overlay = OVERLAY_NONE;
     a->st.card = nullptr;
-    a->st.port = nullptr;
     a->st.setup = nullptr;
     notify_remove(&a->notes, NOTE_KEY_PASTE);
 }
@@ -693,6 +701,16 @@ void app_setup_label(const app *a, int index, char *buf, size_t n) {
 
 // --- Device events -----------------------------------------------------------------------
 
+// A device was unplugged: the session ends, and the connect panel says why.
+static void device_lost(app *a, const char *why) {
+    if (a->st.mode != APP_SESSION)
+        return;
+    end_session(a);
+    enter_connect(a);
+    copy_str(a->st.connect.error, sizeof a->st.connect.error, why);
+    a->dirty = true;
+}
+
 static void on_link_event(app *a) {
     if (a->probe) {
         ch9329_get_status(a->probe, &a->st.connect.probe);
@@ -704,6 +722,10 @@ static void on_link_event(app *a) {
     ch9329_get_status(a->link, &s);
     a->st.link = s;
     a->dirty = true;
+    if (s.link == CH9329_LINK_DOWN) {
+        device_lost(a, "The keyboard/mouse adapter was unplugged.");
+        return;
+    }
     if (s.link != a->link_state) {
         char chip[96];
         view_chip(&s, chip, sizeof chip);
@@ -711,15 +733,15 @@ static void on_link_event(app *a) {
             notify_remove(&a->notes, NOTE_KEY_LINK);
             say(a, NOTE_INFO, NOTE_KEY_LINK, "Keyboard/mouse link: %s%s", chip,
                  s.target_usb ? ", target connected" : ", target not connected");
-            a->link_was_ok = a->st.link_was_ok = true;
-            // The chip comes back with everything released; the app forgets its held keys too.
-            SDL_Scancode host = a->in.host;
+            a->st.link_was_ok = true;
+            // The chip comes back with everything released; the app forgets its held keys too,
+            // apart from the host key, which never reaches the target.
             bool host_down = a->in.host_down;
-            input_init(&a->in, host);
+            input_reset(&a->in);
             a->in.host_down = host_down;
             // Remember the rate, so the next connect tries it first.
             setup *st = config_find_setup(&a->cfg, a->video, a->serial);
-            if (st && !s.baud_fixed && st->detected_baud != s.baud) {
+            if (st && st->detected_baud != s.baud) {
                 st->detected_baud = s.baud;
                 save_config(a);
             }
@@ -736,13 +758,16 @@ static void on_link_event(app *a) {
     }
 }
 
-static void on_capture_change(app *a) {
+static void on_capture_event(app *a) {
+    capture_get_status(a->cap, &a->st.capture);
     capture_state s = a->st.capture.state;
+    if (s == CAPTURE_LOST) {
+        device_lost(a, "The capture card was unplugged.");
+        return;
+    }
     if (s == a->cap_state)
         return;
-    if (s == CAPTURE_LOST)
-        say(a, NOTE_ERROR, NOTE_KEY_CAPTURE, "Capture card disconnected");
-    else if (s == CAPTURE_NO_SIGNAL)
+    if (s == CAPTURE_NO_SIGNAL)
         say(a, NOTE_ERROR, NOTE_KEY_CAPTURE, "No signal");
     else if (s == CAPTURE_STREAMING && a->cap_state != CAPTURE_STARTING)
         notify_remove(&a->notes, NOTE_KEY_CAPTURE);
@@ -782,23 +807,10 @@ static void on_hotplug(app *a) {
     }
 
     refresh_session_pointers(a);
-    // Devices that come back under the same by-id path are reopened.
-    if (a->cap && a->st.capture.state == CAPTURE_LOST && a->st.card) {
-        capture_close(a->cap);
-        a->cap = nullptr;
-        char err[256];
-        if (open_capture(a, err, sizeof err))
-            notify_remove(&a->notes, NOTE_KEY_CAPTURE);
-        else
-            say(a, NOTE_ERROR, NOTE_KEY_CAPTURE, "%s", err);
-        if (a->aud == nullptr && a->cfg.settings.audio)
-            open_audio(a);
-    }
-    bool link_gone = !a->link || a->st.link.link == CH9329_LINK_DOWN;
-    if (link_gone && a->st.port) {
-        close_link(a);
-        open_link(a);
-    }
+    if (!exists(a->video))
+        device_lost(a, "The capture card was unplugged.");
+    else if (!exists(a->serial))
+        device_lost(a, "The keyboard/mouse adapter was unplugged.");
 }
 
 // --- Actions -----------------------------------------------------------------------------
@@ -818,24 +830,6 @@ static void set_mouse_mode(app *a, int mode) {
     else
         say(a, NOTE_INFO, NOTE_KEY_MOUSE, "Absolute mouse.");
     update_cursor(a);
-}
-
-static void start_paste(app *a) {
-    char *text = SDL_GetClipboardText();
-    if (!text || !*text) {
-        say(a, NOTE_INFO, NOTE_KEY_PASTE, "The clipboard has no text.");
-        SDL_free(text);
-        return;
-    }
-    int n = paste_count(text);
-    if (n > a->cfg.settings.paste_confirm_above) {
-        a->pending_paste = xstrdup(text);
-        a->st.paste_pending_chars = n;
-        open_overlay(a, OVERLAY_CONFIRM_PASTE);
-    } else {
-        paste_begin(a, text);
-    }
-    SDL_free(text);
 }
 
 void app_do(app *a, action_id id) {
@@ -868,10 +862,6 @@ void app_do(app *a, action_id id) {
         break;
     case ACTION_TOOLBAR:
         a->toolbar_toggled = !a->toolbar_toggled;
-        if (a->cfg.settings.toolbar == TOOLBAR_AUTO) {
-            a->toolbar_toggled = false;
-            a->st.toolbar_pinned = !a->st.toolbar_pinned;
-        }
         update_toolbar(a);
         break;
     case ACTION_SETTINGS: toggle_overlay(a, OVERLAY_SETTINGS); break;
@@ -905,25 +895,14 @@ void app_send_system(app *a, ch9329_system key) {
     ch9329_system_key(a->link, key, false);
 }
 
-void app_confirm(app *a, bool yes) {
-    overlay ov = a->st.overlay;
-    char *text = a->pending_paste;
-    a->pending_paste = nullptr;
-    app_close_overlay(a);
-    if (yes && ov == OVERLAY_CONFIRM_PASTE && text)
-        paste_begin(a, text);
-    else if (yes && ov == OVERLAY_CONFIRM_POWER)
-        app_send_system(a, CH9329_SYSTEM_POWER);
-    free(text);
-}
-
 void app_ask_power(app *a) {
     open_overlay(a, OVERLAY_CONFIRM_POWER);
 }
 
-void app_toggle_pin(app *a) {
-    a->st.toolbar_pinned = !a->st.toolbar_pinned;
-    update_toolbar(a);
+void app_confirm_power(app *a, bool yes) {
+    app_close_overlay(a);
+    if (yes)
+        app_send_system(a, CH9329_SYSTEM_POWER);
 }
 
 void app_set_clipboard(app *a, const char *text) {
@@ -991,10 +970,7 @@ static void on_key(app *a, const SDL_Event *e) {
     }
     switch (r) {
     case KEY_TO_TARGET: input_send_key(a->link, sc, down); break;
-    case KEY_TO_UI:
-        ui_handle_event(a->u, e);
-        a->dirty = true;
-        break;
+    case KEY_TO_UI: ui_input(a, e); break;
     case KEY_SHORTCUT: run_shortcut(a, sc); break;
     case KEY_HOST_ALONE: release_capture(a); break;
     case KEY_SWALLOW: break;
@@ -1030,7 +1006,7 @@ static void on_mouse(app *a, const SDL_Event *ev) {
     }
 
     // The toolbar slides in at the top edge and stays while the pointer is on it.
-    if (a->st.mode == APP_SESSION && a->cfg.settings.toolbar == TOOLBAR_AUTO) {
+    if (a->st.mode == APP_SESSION && a->st.fullscreen && toolbar_enabled(a)) {
         bool on_bar = a->st.toolbar_visible && ui_hit(a->u, a->mouse_x, a->mouse_y) &&
                       a->mouse_y < (float)view_toolbar_height(ui_context(a->u)) * 2;
         bool revealed = (a->mouse_y >= 0 && a->mouse_y <= TOOLBAR_REVEAL_PX) || on_bar;
@@ -1048,8 +1024,7 @@ static void on_mouse(app *a, const SDL_Event *ev) {
     if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && bit)
         to_ui = !session || (a->ui_buttons & bit);
     if (to_ui) {
-        ui_handle_event(a->u, ev);
-        a->dirty = true;
+        ui_input(a, ev);
         if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
             a->ui_buttons |= bit;
         else if (e.type == SDL_EVENT_MOUSE_BUTTON_UP)
@@ -1106,10 +1081,11 @@ static void on_mouse(app *a, const SDL_Event *ev) {
 // --- Main loop ---------------------------------------------------------------------------
 
 void app_handle_event(app *a, const SDL_Event *e) {
-    a->st.now = now_ns();
     if (e->type == a->ev_frame) {
         atomic_store(&a->frame_pending, false);
         a->dirty = true;
+        if (a->cap)
+            on_capture_event(a);
         return;
     }
     if (e->type == a->ev_link) {
@@ -1132,7 +1108,10 @@ void app_handle_event(app *a, const SDL_Event *e) {
     case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
     case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
         a->st.fullscreen = e->type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
+        a->toolbar_revealed = false;
+        a->toolbar_toggled = false; // each window mode follows its setting again
         update_grab(a);
+        update_toolbar(a);
         a->dirty = true;
         break;
     case SDL_EVENT_WINDOW_RESIZED:
@@ -1160,12 +1139,6 @@ void app_handle_event(app *a, const SDL_Event *e) {
     case SDL_EVENT_WINDOW_EXPOSED: a->dirty = true; break;
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP: on_key(a, e); break;
-    case SDL_EVENT_TEXT_INPUT:
-        if (a->st.overlay != OVERLAY_NONE) {
-            ui_handle_event(a->u, e);
-            a->dirty = true;
-        }
-        break;
     case SDL_EVENT_MOUSE_MOTION:
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -1176,7 +1149,6 @@ void app_handle_event(app *a, const SDL_Event *e) {
 
 void app_tick(app *a) {
     int64_t now = now_ns();
-    a->st.now = now;
     if (notify_expire(&a->notes, now))
         a->dirty = true;
 
@@ -1295,8 +1267,7 @@ static void build_ui(app *a) {
     case OVERLAY_EXTRA_KEYS: view_extra_keys(a, ctx); break;
     case OVERLAY_INFO: view_info(a, ctx); break;
     case OVERLAY_SHORTCUTS: view_shortcuts(a, ctx); break;
-    case OVERLAY_CONFIRM_PASTE:
-    case OVERLAY_CONFIRM_POWER: view_confirm(a, ctx); break;
+    case OVERLAY_CONFIRM_POWER: view_confirm_power(a, ctx); break;
     case OVERLAY_NONE: break;
     }
     notify_draw(ctx, &a->notes, a->st.win_w, a->st.win_h);
@@ -1307,7 +1278,6 @@ void app_render(app *a) {
     if (!a->dirty)
         return;
     a->dirty = false;
-    a->st.now = now_ns();
     SDL_GetRenderOutputSize(a->renderer, &a->st.win_w, &a->st.win_h);
 
     if (a->cap) {
@@ -1315,7 +1285,6 @@ void app_render(app *a) {
         if (f)
             upload(a, f);
         capture_get_status(a->cap, &a->st.capture);
-        on_capture_change(a);
     }
     if (a->link)
         ch9329_get_status(a->link, &a->st.link);
@@ -1323,7 +1292,13 @@ void app_render(app *a) {
         audio_get_status(a->aud, &a->st.audio);
 
     // Views act on clicks while they are built, so the UI is built before anything is drawn.
+    // microui sizes popups and hover from the previous frame: after input, build it once more
+    // so that what is drawn is settled, without waiting for the next event.
     build_ui(a);
+    if (a->ui_input) {
+        a->ui_input = false;
+        build_ui(a);
+    }
 
     if (a->st.mode == APP_CONNECT)
         SDL_SetRenderDrawColor(a->renderer, 20, 20, 20, 255);
@@ -1334,7 +1309,7 @@ void app_render(app *a) {
         input_rect r = video_rect(a);
         SDL_FRect dst = {r.x, r.y, r.w, r.h};
         SDL_RenderTexture(a->renderer, a->tex, nullptr, &dst);
-        if (a->st.capture.state == CAPTURE_LOST || a->st.capture.state == CAPTURE_NO_SIGNAL || !a->cap) {
+        if (a->st.capture.state == CAPTURE_NO_SIGNAL) {
             SDL_SetRenderDrawBlendMode(a->renderer, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawColor(a->renderer, 0, 0, 0, 160);
             SDL_RenderFillRect(a->renderer, &dst);
@@ -1355,7 +1330,6 @@ app *app_create(SDL_Window *window, SDL_Renderer *renderer, ui *u, const window_
     a->running = true;
     a->dirty = true;
     a->ws = *ws;
-    a->st.toolbar_pinned = ws->toolbar_pinned;
     a->st.toolbar_offset = a->toolbar_from = a->toolbar_to = 1.0f;
     a->st.connect.card = a->st.connect.port = -1;
     a->usb_switch = -1;
@@ -1368,7 +1342,6 @@ app *app_create(SDL_Window *window, SDL_Renderer *renderer, ui *u, const window_
     }
     a->st.cfg = &a->cfg;
     a->st.devs = &a->devs;
-    a->st.notes = &a->notes;
     copy_str(a->st.host_name, sizeof a->st.host_name, host_name(a->cfg.settings.host_key));
     input_init(&a->in, host_scancode(a->cfg.settings.host_key));
     a->st.fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
@@ -1410,7 +1383,6 @@ void app_window_state(const app *a, window_state *out) {
     }
     // Wayland does not let clients know or choose their position.
     out->has_position = strcmp(SDL_GetCurrentVideoDriver(), "wayland") != 0 && a->ws.has_position;
-    out->toolbar_pinned = a->st.toolbar_pinned;
 }
 
 const app_state *app_get_state(const app *a) {
@@ -1427,6 +1399,5 @@ void app_destroy(app *a) {
     if (a->cursor_hidden)
         SDL_ShowCursor();
     config_free(&a->cfg);
-    free(a->pending_paste);
     free(a);
 }

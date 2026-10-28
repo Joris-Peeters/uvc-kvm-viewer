@@ -62,10 +62,6 @@ static int decode(const char *utf8, uint32_t *out) {
     return n;
 }
 
-int paste_count(const char *utf8) {
-    return decode(utf8, nullptr);
-}
-
 paste *paste_create(const char *utf8, int layout) {
     paste *p = xcalloc(1, sizeof *p);
     p->total = decode(utf8, nullptr);

@@ -27,13 +27,9 @@ typedef struct {
 }
 
 static const char *link_state(const app_state *s) {
-    if (!s->have_link)
-        return "not open";
-    switch (s->link.link) {
-    case CH9329_LINK_OK: return "connected";
-    case CH9329_LINK_DOWN: return "serial port lost";
-    default: return s->link_was_ok ? "lost, probing" : "waiting for target, probing";
-    }
+    if (s->link.link == CH9329_LINK_OK)
+        return "connected";
+    return s->link_was_ok ? "lost, probing" : "waiting for target, probing";
 }
 
 static const char *capture_state_name(capture_state st) {
@@ -61,37 +57,31 @@ static void build(const app_state *s, text *t) {
         line(t, "  %s", s->card->path);
         line(t, "  USB %s, %d Mbit/s", *s->card->usb_id ? s->card->usb_id : "?", s->card->speed_mbps);
     } else if (st) {
-        line(t, "  %s (not plugged in)", st->video);
+        line(t, "  %s", st->video);
     }
-    if (s->have_capture) {
-        const capture_status *c = &s->capture;
-        char fourcc[5];
-        line(t, "  %s %dx%d, requested %d fps, measured %.1f fps, %s", format_name(c->fourcc, fourcc), c->width,
-             c->height, format_fps(c->interval), (double)c->fps, capture_state_name(c->state));
-        line(t, "  %llu frames, %llu dropped, %llu corrupt", (unsigned long long)c->frames,
-             (unsigned long long)c->dropped, (unsigned long long)c->errors);
-    }
+    const capture_status *c = &s->capture;
+    char fourcc[5];
+    line(t, "  %s %dx%d, requested %d fps, measured %.1f fps, %s", format_name(c->fourcc, fourcc), c->width,
+         c->height, format_fps(c->interval), (double)c->fps, capture_state_name(c->state));
+    line(t, "  %llu frames, %llu dropped, %llu corrupt", (unsigned long long)c->frames,
+         (unsigned long long)c->dropped, (unsigned long long)c->errors);
 
     line(t, "Keyboard/mouse link");
     if (st)
         line(t, "  %s", st->serial);
-    if (s->have_link) {
-        const ch9329_status *l = &s->link;
-        char chip[96];
-        view_chip(l, chip, sizeof chip);
-        if (l->link == CH9329_LINK_OK || l->version)
-            line(t, "  %s", chip);
-        line(t, "  Baud rate %d, %s", l->baud, l->baud_fixed ? "fixed in the config" : "detected");
-        line(t, "  State: %s", link_state(s));
-        line(t, "  Target USB: %s", l->target_usb ? "enumerated" : "not enumerated");
-        line(t, "  LEDs: Num %s, Caps %s, Scroll %s", l->leds & CH9329_LED_NUM ? "on" : "off",
-             l->leds & CH9329_LED_CAPS ? "on" : "off", l->leds & CH9329_LED_SCROLL ? "on" : "off");
-        line(t, "  Round trip %.1f ms, %u errors, %u timeouts", (double)l->rtt_us / 1000, l->errors, l->timeouts);
-        if (l->work_mode >= 0)
-            line(t, "  Work mode %d", l->work_mode);
-    } else {
-        line(t, "  State: %s", s->link_error);
-    }
+    const ch9329_status *l = &s->link;
+    char chip[96];
+    view_chip(l, chip, sizeof chip);
+    if (l->link == CH9329_LINK_OK || l->version)
+        line(t, "  %s", chip);
+    line(t, "  Baud rate %d, %s", l->baud, l->link == CH9329_LINK_OK ? "detected" : "probing");
+    line(t, "  State: %s", link_state(s));
+    line(t, "  Target USB: %s", l->target_usb ? "enumerated" : "not enumerated");
+    line(t, "  LEDs: Num %s, Caps %s, Scroll %s", l->leds & CH9329_LED_NUM ? "on" : "off",
+         l->leds & CH9329_LED_CAPS ? "on" : "off", l->leds & CH9329_LED_SCROLL ? "on" : "off");
+    line(t, "  Round trip %.1f ms, %u errors, %u timeouts", (double)l->rtt_us / 1000, l->errors, l->timeouts);
+    if (l->work_mode >= 0)
+        line(t, "  Work mode %d", l->work_mode);
 
     line(t, "Audio");
     if (s->have_audio) {
@@ -118,7 +108,7 @@ void view_info(app *a, mu_Context *ctx) {
         return;
     mu_layout_row(ctx, 1, (int[]){-1}, 0);
     mu_text(ctx, t.buf);
-    mu_layout_row(ctx, 3, (int[]){-(20 * em + 2 * ctx->style->spacing), 10 * em, 10 * em}, 0);
+    widget_row_right(ctx, 2, 10 * em);
     mu_label(ctx, "");
     if (mu_button(ctx, "Copy"))
         app_set_clipboard(a, t.buf);

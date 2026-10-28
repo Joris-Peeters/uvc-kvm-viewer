@@ -22,7 +22,6 @@ typedef enum {
     OVERLAY_EXTRA_KEYS,
     OVERLAY_INFO,
     OVERLAY_SHORTCUTS,
-    OVERLAY_CONFIRM_PASTE,
     OVERLAY_CONFIRM_POWER,
 } overlay;
 
@@ -56,14 +55,10 @@ typedef struct app_state {
     // Session.
     const setup *setup;
     char setup_label[160];
-    const devscan_card *card; // nullptr while it is unplugged
-    const devscan_port *port;
-    bool have_capture;
+    const devscan_card *card; // as devscan last saw it
     capture_status capture;
-    bool have_link;
     ch9329_status link;
-    bool link_was_ok;     // the link worked once this session: silence now means it was lost
-    char link_error[160]; // why the serial port could not be opened
+    bool link_was_ok; // the link worked once this session: silence now means it was lost
     bool have_audio;
     audio_status audio;
     char audio_error[160];
@@ -71,13 +66,9 @@ typedef struct app_state {
     bool mouse_captured;     // relative mode, pointer captured
     bool fullscreen;
     bool toolbar_visible;    // the toolbar is on, and on screen or sliding in
+    bool toolbar_docked;     // in a window: above the video, which is shrunk to make room
     float toolbar_offset;    // 0 shown, 1 hidden above the window
-    bool toolbar_pinned;
     bool pasting;
-    int paste_done, paste_total;
-    int paste_pending_chars; // the text waiting for confirmation
-    const notify_queue *notes;
-    int64_t now;
     int win_w, win_h; // render output size in pixels
 } app_state;
 
@@ -136,12 +127,9 @@ void app_send_tap(app *a, ch9329_mod mods, uint8_t usage);
 void app_send_consumer(app *a, ch9329_consumer key);
 void app_send_system(app *a, ch9329_system key);
 
-// Asks before sending Power to the target.
+// Asks before sending Power to the target, and sends it if the answer is yes.
 void app_ask_power(app *a);
-
-// Answers the open confirmation overlay.
-void app_confirm(app *a, bool yes);
-void app_toggle_pin(app *a);
+void app_confirm_power(app *a, bool yes);
 void app_set_clipboard(app *a, const char *text);
 
 #endif

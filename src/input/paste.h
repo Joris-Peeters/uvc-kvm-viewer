@@ -22,7 +22,4 @@ int paste_skipped(const paste *p);
 // every character is handled.
 bool paste_step(paste *p, ch9329 *dev);
 
-// Counts the characters of UTF-8 text, as paste_total would.
-int paste_count(const char *utf8);
-
 #endif

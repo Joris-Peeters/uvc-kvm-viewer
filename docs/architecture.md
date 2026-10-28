@@ -106,18 +106,19 @@ show the new state in the next frame.
 ## App states
 
 ```
-          ┌────────────── Disconnect ──────────────┐
+          ┌──── Disconnect, or a device unplugged ──┐
           ▼                                        │
       CONNECT ── connect / auto-start ──►  SESSION
                                                │
                          ┌─────────────────────┴─────────────────────┐
-                         │ capture:  streaming | no signal | lost     │
+                         │ capture:  streaming | no signal            │
                          │ link:     ok | waiting/probing | lost      │
                          └───────────────────────────────────────────┘
 ```
 
-Inside SESSION, the capture and link states change on their own: devices come and go, and
-the target powers on and off. The session itself only ends through Disconnect or Quit.
+Inside SESSION, the capture and link states change on their own: the HDMI signal comes and
+goes, and the target powers on and off. The session ends through Disconnect or Quit, or when
+the capture card or the serial adapter is unplugged.
 
 ## Testing
 

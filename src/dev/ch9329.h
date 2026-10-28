@@ -5,7 +5,7 @@
 // waits for the chip's reply, coalescing mouse movement while it waits.
 //
 // While the chip does not answer, the thread keeps probing for it with GET_INFO, trying every
-// baud rate in turn unless the rate is fixed. When it answers again, everything is released.
+// baud rate in turn. When it answers again, everything is released.
 #ifndef CH9329_H
 #define CH9329_H
 
@@ -28,8 +28,7 @@ typedef enum {
 
 typedef struct {
     const char *path;       // prefer a /dev/serial/by-id path
-    int baud;               // a fixed rate, 1200 to 115200, or 0 to find it
-    int preferred_baud;     // with baud 0: the rate to try first, such as the one found last time
+    int preferred_baud;     // the rate to try first, such as the one found last time; 0 for none
     uint8_t address;        // the chip's serial address, usually 0
     ch9329_variant variant; // CH9329_VARIANT_AUTO decides from the chip's GET_INFO reply
     // Called from the I/O thread when the status changes or the queue has drained. It must
@@ -49,7 +48,6 @@ typedef struct {
     uint32_t timeouts;      // commands the chip did not answer
     uint32_t rtt_us;        // round trip of the last answered command
     int baud;               // the rate in use: the one found once the link is OK
-    bool baud_fixed;        // the rate was given, not probed
     int usb_switch;         // CH32V208 only: 0 host, 1 target; -1 unknown or not supported
 } ch9329_status;
 

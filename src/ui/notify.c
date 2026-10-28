@@ -68,12 +68,7 @@ void notify_draw(mu_Context *ctx, const notify_queue *q, int w, int h) {
         char name[24];
         snprintf(name, sizeof name, "!toast%d", i % NOTIFY_MAX);
         if (widget_begin_panel(ctx, name, mu_rect(w - margin - width, y, width, height), WIDGET_PANEL_TOAST)) {
-            mu_Color saved = ctx->style->colors[MU_COLOR_TEXT];
-            if (n->level == NOTE_ERROR)
-                ctx->style->colors[MU_COLOR_TEXT] = WIDGET_COLOR_ERROR;
-            mu_layout_row(ctx, 1, (int[]){-1}, 0);
-            mu_text(ctx, n->text);
-            ctx->style->colors[MU_COLOR_TEXT] = saved;
+            widget_text(ctx, n->text, n->level == NOTE_ERROR ? WIDGET_COLOR_ERROR : ctx->style->colors[MU_COLOR_TEXT]);
             mu_end_window(ctx);
         }
         y -= ctx->style->spacing;

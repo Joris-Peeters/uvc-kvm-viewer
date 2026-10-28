@@ -13,7 +13,7 @@ void view_settings(app *a, mu_Context *ctx);
 void view_extra_keys(app *a, mu_Context *ctx);
 void view_info(app *a, mu_Context *ctx);
 void view_shortcuts(app *a, mu_Context *ctx);
-void view_confirm(app *a, mu_Context *ctx);
+void view_confirm_power(app *a, mu_Context *ctx);
 
 // The toolbar's height in pixels when shown.
 int view_toolbar_height(mu_Context *ctx);

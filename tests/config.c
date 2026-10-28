@@ -6,10 +6,10 @@
 
 static const char *example = "[settings]\n"
                              "auto_start = true\n"
-                             "toolbar = off\n"
+                             "toolbar = windowed\n"
                              "host_key = menu\n"
                              "mouse_mode = relative\n"
-                             "paste_confirm_above = 50\n"
+                             "paste_confirm_above = 50\n" // removed: dropped on save
                              "audio = maybe\n" // invalid: keeps the default
                              "future_setting = 7\n"
                              "\n"
@@ -37,10 +37,10 @@ int main(void) {
     config c;
     config_from_text(&c, example);
     CHECK(c.settings.auto_start);
-    CHECK(c.settings.toolbar == TOOLBAR_OFF);
+    CHECK(c.settings.toolbar == TOOLBAR_WINDOWED);
+    CHECK(!c.settings.hide_cursor);
     CHECK(c.settings.host_key == HOST_KEY_MENU);
     CHECK(c.settings.mouse_mode == MOUSE_RELATIVE);
-    CHECK(c.settings.paste_confirm_above == 50);
     CHECK(c.settings.audio);
     CHECK(c.settings.system_shortcuts == GRAB_FULLSCREEN);
     CHECK(c.settings.target_layout == 0);
@@ -48,8 +48,8 @@ int main(void) {
     // Sorted by last_used, most recent first.
     CHECK(c.nsetups == 2);
     CHECK_STR(c.setups[0].video, "/dev/v4l/by-id/new-video-index0");
-    CHECK(c.setups[0].baud == 9600 && c.setups[0].width == 0);
-    CHECK(c.setups[1].baud == 0 && c.setups[1].detected_baud == 57600);
+    CHECK(c.setups[0].width == 0);
+    CHECK(c.setups[1].detected_baud == 57600);
     CHECK(c.setups[1].width == 1280 && c.setups[1].height == 720 && c.setups[1].fps == 60);
     CHECK(c.setups[1].last_used == 1792483361);
 
@@ -68,6 +68,9 @@ int main(void) {
     CHECK_STR(again.setups[0].video, "/dev/v4l/by-id/old-video-index0");
     CHECK(again.setups[0].detected_baud == 115200);
     CHECK_STR(inidoc_get(&again.setups[1].extra, "nickname"), "desk");
+    CHECK(!inidoc_get(&again.setups[1].extra, "baud")); // fixed rates are gone
+    CHECK(!strstr(text, "\nbaud ="));
+    CHECK(!strstr(text, "paste_confirm_above"));
     CHECK_STR(inidoc_get(inidoc_find(&again.doc, "settings"), "future_setting"), "7");
     CHECK_STR(inidoc_get(inidoc_find(&again.doc, "plugin"), "kept"), "yes");
     CHECK_STR(inidoc_get(inidoc_find(&again.doc, "setup.1"), "last_used"), "2027-01-15T08:00:00Z");
@@ -79,11 +82,11 @@ int main(void) {
 
     // An empty file: defaults, and [settings] comes first.
     config_from_text(&c, "");
-    CHECK(!c.settings.auto_start && c.settings.toolbar == TOOLBAR_AUTO && c.settings.paste_confirm_above == 1000);
+    CHECK(!c.settings.auto_start && c.settings.toolbar == TOOLBAR_ALWAYS && c.settings.audio);
     config_touch_setup(&c, "v", "s", 1);
     text = config_to_text(&c);
     CHECK(!strncmp(text, "[settings]\n", 11));
-    CHECK(strstr(text, "[setup.1]\nvideo = v\nserial = s\nbaud = auto\nlast_used = 1970-01-01T00:00:01Z\n"));
+    CHECK(strstr(text, "[setup.1]\nvideo = v\nserial = s\nlast_used = 1970-01-01T00:00:01Z\n"));
     free(text);
     config_free(&c);
 
@@ -93,8 +96,8 @@ int main(void) {
     config_free(&c);
 
     window_state ws;
-    state_from_text(&ws, "[window]\nwidth = 1200\nheight = 700\n[toolbar]\npinned = true\n");
-    CHECK(ws.width == 1200 && ws.height == 700 && !ws.has_position && ws.toolbar_pinned);
+    state_from_text(&ws, "[window]\nwidth = 1200\nheight = 700\n");
+    CHECK(ws.width == 1200 && ws.height == 700 && !ws.has_position);
     ws.has_position = true;
     ws.x = -10;
     text = state_to_text(&ws);

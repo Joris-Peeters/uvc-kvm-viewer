@@ -12,9 +12,9 @@
 
 typedef enum {
     WIDGET_PANEL_OVERLAY, // a titled window that takes input
+    WIDGET_PANEL_BASE,    // the same, but always below overlays
     WIDGET_PANEL_TOAST,   // no title, no interaction
-    WIDGET_PANEL_BAR,     // no title, no scrollbars
-    WIDGET_PANEL_PLAIN,   // no title, scrolls if needed
+    WIDGET_PANEL_BAR,     // no title, no scrollbars, below overlays
 } widget_panel;
 
 // Begins a root window at exactly rect, every frame, whatever the user did to it.
@@ -27,9 +27,15 @@ mu_Rect widget_centered(mu_Context *ctx, int w, int h, int win_w, int win_h);
 // guess_h until it has been drawn once.
 mu_Rect widget_fit(mu_Context *ctx, const char *name, int w, int guess_h, int win_w, int win_h);
 
-// How many lines mu_text needs for text at this width, and the height of a panel holding it.
-int widget_text_lines(mu_Context *ctx, const char *text, int width);
+// The height of a panel holding text wrapped by mu_text at this width.
 int widget_text_height(mu_Context *ctx, const char *text, int width);
+
+// The width rows can use in the current panel.
+int widget_body_width(mu_Context *ctx);
+
+// A row of one wide column, then n columns of width on the right. Rows mixing negative and
+// fixed widths come out a pixel too wide in microui, which shows a horizontal scrollbar.
+void widget_row_right(mu_Context *ctx, int n, int width);
 
 // A button that opens a list. Returns true when the user picked a different item.
 bool widget_dropdown(mu_Context *ctx, const char *id, const char *const *items, int n, int *selected);
@@ -39,6 +45,15 @@ bool widget_button(mu_Context *ctx, const char *label, bool enabled);
 
 // A label in a colour.
 void widget_label(mu_Context *ctx, const char *text, mu_Color color);
+
+// Wrapped text across the panel, in a colour.
+void widget_text(mu_Context *ctx, const char *text, mu_Color color);
+
+// A section heading across the panel.
+void widget_heading(mu_Context *ctx, const char *text);
+
+// An empty row, to separate sections.
+void widget_gap(mu_Context *ctx);
 
 // Shows text next to the pointer while the last control is hovered.
 void widget_tooltip(mu_Context *ctx, const char *text);

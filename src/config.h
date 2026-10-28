@@ -10,7 +10,7 @@
 
 #define CONFIG_PATH_LEN 256
 
-enum { TOOLBAR_SHOWN, TOOLBAR_AUTO, TOOLBAR_OFF };
+enum { TOOLBAR_NEVER, TOOLBAR_WINDOWED, TOOLBAR_ALWAYS };
 enum { HOST_KEY_RCTRL, HOST_KEY_RALT, HOST_KEY_RGUI, HOST_KEY_MENU };
 enum { MOUSE_ABSOLUTE, MOUSE_RELATIVE };
 enum { GRAB_NEVER, GRAB_FULLSCREEN, GRAB_ALWAYS };
@@ -19,18 +19,17 @@ enum { GRAB_NEVER, GRAB_FULLSCREEN, GRAB_ALWAYS };
 typedef struct {
     bool auto_start;
     bool start_fullscreen;
-    int toolbar;
+    int toolbar; // above the video in a window, sliding in at the top edge in fullscreen
     bool notifications;
     int host_key;
     int mouse_mode;
     bool hide_cursor;
     int system_shortcuts;
     int target_layout; // keymap index
-    int paste_confirm_above;
     bool audio;
 } settings;
 
-typedef enum { OPT_BOOL, OPT_CHOICE, OPT_INT } config_option_type;
+typedef enum { OPT_BOOL, OPT_CHOICE } config_option_type;
 
 // One row of the settings table in design.md. The settings overlay is built from these.
 typedef struct {
@@ -42,7 +41,6 @@ typedef struct {
     const char *const *names;   // OPT_CHOICE: values in the file; nullptr for the keymap list
     const char *const *labels;  // OPT_CHOICE: shown in the overlay
     int count;                  // OPT_CHOICE
-    int min, max;               // OPT_INT
 } config_option;
 
 extern const config_option config_options[];
@@ -60,7 +58,6 @@ typedef struct {
     char video[CONFIG_PATH_LEN];  // /dev/v4l/by-id/…
     char serial[CONFIG_PATH_LEN]; // /dev/serial/by-id/…
     int width, height, fps;       // 0 if not known
-    int baud;                     // 0 = auto
     int detected_baud;            // 0 = not found yet
     int64_t last_used;            // seconds since the epoch
     inidoc_section extra;         // keys the app does not know, kept on save
@@ -104,7 +101,6 @@ typedef struct {
     int width, height; // 0 if not known
     int x, y;
     bool has_position; // x and y are only known on X11
-    bool toolbar_pinned;
 } window_state;
 
 void state_from_text(window_state *st, const char *text);

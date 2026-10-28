@@ -19,9 +19,10 @@ void view_settings(app *a, mu_Context *ctx) {
     for (int i = 0; i < config_noptions; i++) {
         const config_option *opt = &config_options[i];
         if (strcmp(group, opt->group)) {
+            if (*group)
+                widget_gap(ctx);
             group = opt->group;
-            mu_layout_row(ctx, 1, (int[]){-1}, 0);
-            widget_label(ctx, group, ctx->style->colors[MU_COLOR_TITLETEXT]);
+            widget_heading(ctx, group);
         }
         mu_push_id(ctx, opt->key, (int)strlen(opt->key));
         mu_layout_row(ctx, 2, (int[]){24 * em, -1}, 0);
@@ -43,25 +44,11 @@ void view_settings(app *a, mu_Context *ctx) {
                 app_set_int(a, opt, sel);
             break;
         }
-        case OPT_INT: {
-            // microui names the field by the address of its value, so that must not move.
-            static mu_Real numbers[32];
-            mu_Real *value = &numbers[i % 32];
-            *value = (mu_Real)*config_int(&values, opt);
-            if (mu_number_ex(ctx, value, 100, "%.0f", MU_OPT_ALIGNCENTER) & MU_RES_CHANGE) {
-                int v = (int)*value;
-                v = v < opt->min ? opt->min : v > opt->max ? opt->max : v;
-                app_set_int(a, opt, v);
-            }
-            widget_tooltip(ctx, "Drag to change, or Shift+click to type");
-            break;
-        }
         }
         mu_pop_id(ctx);
     }
-    mu_layout_row(ctx, 1, (int[]){-1}, ctx->style->padding);
-    mu_label(ctx, "");
-    mu_layout_row(ctx, 2, (int[]){-(10 * em + ctx->style->spacing), 10 * em}, 0);
+    widget_gap(ctx);
+    widget_row_right(ctx, 1, 10 * em);
     widget_label(ctx, "Changes are saved at once. Esc closes.", WIDGET_COLOR_DIM);
     if (mu_button(ctx, "Close"))
         app_close_overlay(a);

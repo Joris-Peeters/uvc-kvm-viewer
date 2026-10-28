@@ -45,11 +45,12 @@ void view_toolbar(app *a, mu_Context *ctx) {
     if (!widget_begin_panel(ctx, "!toolbar", mu_rect(0, y, s->win_w, h), WIDGET_PANEL_BAR))
         return;
 
-    // The buttons, in the order of the design.
-    struct {
+    // The buttons, in the order of the design. USB is only there on devices with the switch.
+    typedef struct {
         action_id id;
         const char *label;
-    } buttons[] = {
+    } button;
+    const button all[] = {
         {ACTION_MOUSE_MODE, s->mouse_mode == MOUSE_RELATIVE ? "Mouse: relative" : "Mouse: absolute"},
         {ACTION_PASTE, s->pasting ? "Stop paste" : actions[ACTION_PASTE].label},
         {ACTION_CTRL_ALT_DEL, actions[ACTION_CTRL_ALT_DEL].label},
@@ -60,44 +61,37 @@ void view_toolbar(app *a, mu_Context *ctx) {
         {ACTION_SETTINGS, actions[ACTION_SETTINGS].label},
         {ACTION_DISCONNECT, actions[ACTION_DISCONNECT].label},
     };
-    int nbuttons = (int)(sizeof buttons / sizeof *buttons);
+    button buttons[sizeof all / sizeof *all];
+    int nbuttons = 0;
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++)
+        if (all[i].id != ACTION_USB_SWITCH || app_can(a, ACTION_USB_SWITCH))
+            buttons[nbuttons++] = all[i];
 
     // Status on the right: lock LEDs, link state, capture mode.
-    bool link_ok = s->have_link && s->link.link == CH9329_LINK_OK;
+    bool link_ok = s->link.link == CH9329_LINK_OK;
     const char *link = link_ok ? "Link OK" : s->link_was_ok ? "Link lost" : "Link waiting";
-    char mode[64] = "";
-    if (s->have_capture) {
-        char fourcc[5];
-        snprintf(mode, sizeof mode, "%dx%d %s %.0f fps", s->capture.width, s->capture.height,
-                 format_name(s->capture.fourcc, fourcc), (double)s->capture.fps);
-    }
-    bool auto_mode = s->cfg->settings.toolbar == TOOLBAR_AUTO;
-    const char *pin = s->toolbar_pinned ? "Unpin" : "Pin";
+    char mode[64], fourcc[5];
+    snprintf(mode, sizeof mode, "%dx%d %s %.0f fps", s->capture.width, s->capture.height,
+             format_name(s->capture.fourcc, fourcc), (double)s->capture.fps);
 
     cells c = {0};
     for (int i = 0; i < nbuttons; i++)
-        if (buttons[i].id != ACTION_USB_SWITCH || app_can(a, ACTION_USB_SWITCH))
-            cell(&c, button_width(ctx, buttons[i].label));
-    cell(&c, -1); // spacer
+        cell(&c, button_width(ctx, buttons[i].label));
+    int spacer = c.n;
+    cell(&c, 0);
     for (int i = 0; i < 3; i++)
         cell(&c, widget_text_width(ctx, "Caps") + ctx->style->padding * 2);
     cell(&c, widget_text_width(ctx, link) + ctx->style->padding * 3);
     cell(&c, widget_text_width(ctx, mode) + ctx->style->padding * 3);
-    if (auto_mode)
-        cell(&c, button_width(ctx, "Unpin"));
-    // The spacer takes what is left; with a negative width microui measures from the right.
-    int fixed = 0;
+    // The spacer takes the width the other cells leave.
+    int used = 0;
     for (int i = 0; i < c.n; i++)
-        if (c.widths[i] > 0)
-            fixed += c.widths[i] + ctx->style->spacing;
-    for (int i = 0; i < c.n; i++)
-        if (c.widths[i] < 0)
-            c.widths[i] = mu_max(s->win_w - fixed - 2 * ctx->style->padding, 1);
+        used += c.widths[i] + ctx->style->spacing;
+    c.widths[spacer] = mu_max(s->win_w - used - 2 * ctx->style->padding, 1);
     mu_layout_row(ctx, c.n, c.widths, 0);
 
     for (int i = 0; i < nbuttons; i++)
-        if (buttons[i].id != ACTION_USB_SWITCH || app_can(a, ACTION_USB_SWITCH))
-            action_button(a, ctx, buttons[i].id, buttons[i].label);
+        action_button(a, ctx, buttons[i].id, buttons[i].label);
     mu_label(ctx, "");
 
     static const char *const leds[] = {"Num", "Caps", "Scrl"};
@@ -106,10 +100,5 @@ void view_toolbar(app *a, mu_Context *ctx) {
         widget_label(ctx, leds[i], link_ok && s->link.leds & bits[i] ? WIDGET_COLOR_LED_ON : WIDGET_COLOR_DIM);
     widget_label(ctx, link, link_ok ? WIDGET_COLOR_OK : s->link_was_ok ? WIDGET_COLOR_ERROR : WIDGET_COLOR_DIM);
     mu_label(ctx, mode);
-    if (auto_mode) {
-        if (mu_button(ctx, pin))
-            app_toggle_pin(a);
-        widget_tooltip(ctx, s->toolbar_pinned ? "Hide the toolbar again" : "Keep the toolbar shown");
-    }
     mu_end_window(ctx);
 }

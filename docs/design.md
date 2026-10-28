@@ -64,8 +64,9 @@ locks the user into one setup.
   that sits behind the same USB hub as the chosen capture card. That is the case for all-in-one
   devices such as the Openterface Mini-KVM and KVM-GO and the Sipeed NanoKVM-USB. With a DIY
   cable, the user picks it.
-- **Baud rate.** There is no control for it. It is detected and saved with the setup. Under
-  the dropdown, the panel shows what it found: "CH9329 V1.8, 115200 baud, target connected".
+- **Baud rate.** There is no control for it, and no way to fix it: it is always detected,
+  and saved with the setup. Under the dropdown, the panel shows what it found: "CH9329 V1.8,
+  115200 baud, target connected".
 
 How the baud rate is found:
 
@@ -84,9 +85,6 @@ target's USB port, so it stays silent while the target is off. The session start
 video, and shows "Keyboard/mouse link: waiting for target". The probe keeps running in the
 background, using the same steps as above, until the chip answers. The same loop runs when the
 link is lost during a session.
-
-For a clone that never answers GET_INFO, a fixed rate can be set in the config file
-(`baud = 115200` in the setup). The UI has no control for it.
 
 Changing the rate stored *in the chip* is not the viewer's job. Use
 [`tools/ch9329-config.py`](tools.md).
@@ -165,16 +163,17 @@ Host+V types the clipboard's text on the target.
 - A notification shows progress: "Pasting 120/4000. Press any key to cancel."
 - **Any key press cancels the paste.** That key is not sent to the target. A host shortcut also
   cancels it. Keys still held by the paste are released.
-- Text longer than `paste_confirm_above` characters asks for confirmation first.
 
 ### Losing a device
 
-- **Capture card unplugged, or no HDMI signal:** the last frame stays, dimmed, with a banner:
-  "Capture card disconnected" or "No signal".
-- **Serial link lost:** a banner says "Keyboard/mouse link lost". The app keeps probing, as
-  described in [Serial port](#serial-port).
-- Both reconnect on their own when the same `by-id` path appears again. The app watches the
-  `by-id` directories with inotify.
+- **Capture card or serial adapter unplugged:** the session ends and the connect panel opens,
+  saying which device was unplugged. Everything is released on the target first, if the
+  adapter is still there. The app watches the `by-id` directories with inotify, so the
+  panel's lists follow devices being plugged in and out.
+- **No HDMI signal:** the last frame stays, dimmed, with a banner: "No signal".
+- **The chip stops answering** (the target was turned off or unplugged): a banner says
+  "Keyboard/mouse link lost". The session goes on and the app keeps probing, as described in
+  [Serial port](#serial-port).
 
 ### USB-A switch
 
@@ -216,8 +215,14 @@ Keys sent to the target are positions, so the target's own layout decides what t
 
 ### Toolbar
 
-A thin bar at the top of the window. With `toolbar = auto`, it slides down when the pointer
-touches the top edge and has a pin button to keep it shown.
+A thin bar at the top of the window. The `toolbar` setting turns it on in a window, in a window
+and in fullscreen, or never.
+
+- In a window it is always shown, above the video. The video is scaled into the space below it.
+- In fullscreen it slides down over the video when the pointer touches the top edge, and slides
+  away when the pointer leaves it.
+
+Host+T turns it off or on until the window next enters or leaves fullscreen.
 
 - Buttons: mouse mode, paste, Ctrl+Alt+Del, extra keys, info, USB-A switch (when supported),
   fullscreen, settings, disconnect.
@@ -268,7 +273,7 @@ for bug reports.
 - **Capture card:** name, `by-id` path, USB ID and link speed; format, size, requested and
   measured frame rate; dropped frames.
 - **Keyboard/mouse link:** serial `by-id` path; chip (WCH CH9329 or Openterface CH32V208) and
-  firmware version; baud rate and whether it was detected or fixed; link state; whether the
+  firmware version; baud rate; link state; whether the
   target has enumerated the HID device; lock LEDs; round-trip time, errors and timeouts.
 - **Audio:** on or off, the recording device that was matched, the playback device.
 
@@ -278,14 +283,13 @@ for bug reports.
 |---|---|---|---|---|
 | General | `auto_start` | `true`, `false` | `false` | Skip the connect panel when a known setup is present |
 | General | `start_fullscreen` | `true`, `false` | `false` | Go fullscreen when a session starts |
-| General | `toolbar` | `shown`, `auto`, `off` | `auto` | Toolbar always shown, sliding in at the top edge, or hidden |
+| General | `toolbar` | `never`, `windowed`, `always` | `always` | Where the toolbar shows: above the video in a window, sliding in at the top edge in fullscreen |
 | General | `notifications` | `true`, `false` | `true` | Show informational notifications. Errors always show |
 | Input | `host_key` | `rctrl`, `ralt`, `rgui`, `menu` | `rctrl` | The key for shortcuts. Never sent to the target |
 | Input | `mouse_mode` | `absolute`, `relative` | `absolute` | Mouse mode at the start of a session |
-| Input | `hide_cursor` | `true`, `false` | `true` | Hide the host cursor over the video in absolute mode |
+| Input | `hide_cursor` | `true`, `false` | `false` | Hide the host cursor over the video in absolute mode |
 | Input | `system_shortcuts` | `never`, `fullscreen`, `always` | `fullscreen` | When Super, Alt+Tab and similar go to the target |
 | Input | `target_layout` | `us`, … | `us` | The target's keyboard layout, used by paste |
-| Paste | `paste_confirm_above` | number of characters | `1000` | Ask before pasting more than this |
 | Audio | `audio` | `true`, `false` | `true` | Play the capture card's audio |
 
 **Audio.** There is no device choice. The input is the audio interface of the capture card
@@ -300,7 +304,7 @@ The app follows the XDG base directory spec.
 | File | Contents |
 |---|---|
 | `$XDG_CONFIG_HOME/uvc-kvm-viewer/config.ini` (default `~/.config/…`) | Settings and known setups |
-| `$XDG_STATE_HOME/uvc-kvm-viewer/state.ini` (default `~/.local/state/…`) | Window size and position, last pinned toolbar state |
+| `$XDG_STATE_HOME/uvc-kvm-viewer/state.ini` (default `~/.local/state/…`) | Window size and position |
 
 `config.ini` is written by the app, but it stays readable and can be edited by hand while the
 app is closed. Unknown keys and sections are kept. Comments are not: the app rewrites the file
@@ -313,14 +317,13 @@ them on every save, most recently used first, so the numbers carry no meaning.
 [settings]
 auto_start = true
 start_fullscreen = false
-toolbar = auto
+toolbar = always
 notifications = true
 host_key = rctrl
 mouse_mode = absolute
-hide_cursor = true
+hide_cursor = false
 system_shortcuts = fullscreen
 target_layout = us
-paste_confirm_above = 1000
 audio = true
 
 [setup.1]
@@ -329,7 +332,6 @@ serial = /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0
 width = 1920
 height = 1080
 fps = 60
-baud = auto
 detected_baud = 115200
 last_used = 2026-10-28T21:14:03Z
 
@@ -339,10 +341,8 @@ serial = /dev/serial/by-id/usb-Example_KVM-if00
 width = 1280
 height = 720
 fps = 60
-baud = auto
 detected_baud = 57600
 last_used = 2026-10-20T08:02:41Z
 ```
 
-`baud` is `auto` or a fixed rate. `detected_baud` is what the last probe found, and is tried
-first next time. The paths of the second setup are made up for the example.
+`detected_baud` is what the last probe found, and is tried first next time. The paths of the second setup are made up for the example.

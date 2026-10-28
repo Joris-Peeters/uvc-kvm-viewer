@@ -25,7 +25,7 @@ void view_shortcuts(app *a, mu_Context *ctx) {
         mu_label(ctx, keys);
         mu_label(ctx, action_notes[i].description);
     }
-    mu_layout_row(ctx, 2, (int[]){-(10 * em + ctx->style->spacing), 10 * em}, 0);
+    widget_row_right(ctx, 1, 10 * em);
     char hint[96];
     snprintf(hint, sizeof hint, "The host key is %s. Change it in the settings.", s->host_name);
     widget_label(ctx, hint, WIDGET_COLOR_DIM);

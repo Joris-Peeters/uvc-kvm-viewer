@@ -91,7 +91,7 @@ struct ch9329 {
     bool busy;       // reports were queued since the queue last drained
     bool changed;    // call notify before sleeping
 
-    // Baud rates to probe, the preferred one first. Only one with a fixed rate.
+    // Baud rates to probe, the preferred one first.
     int rates[1 + sizeof probe_rates / sizeof *probe_rates];
     int nrates;
     int rate_index;
@@ -279,15 +279,14 @@ static void link_down(ch9329 *dev, int err) {
     dev->changed = true;
 }
 
-// Sets the probing order: preferred first, then probe_rates without it. A fixed rate is the
-// only one.
-static void probe_reset(ch9329 *dev, int preferred, bool fixed) {
+// Sets the probing order: preferred first, if it is a rate the chip supports, then the rest
+// of probe_rates.
+static void probe_reset(ch9329 *dev, int preferred) {
     dev->nrates = 0;
     dev->rate_index = 0;
-    if (preferred)
-        dev->rates[dev->nrates++] = preferred;
-    if (fixed && preferred)
-        return;
+    for (size_t i = 0; i < sizeof probe_rates / sizeof *probe_rates; i++)
+        if (probe_rates[i] == preferred)
+            dev->rates[dev->nrates++] = preferred;
     for (size_t i = 0; i < sizeof probe_rates / sizeof *probe_rates; i++)
         if (probe_rates[i] != preferred)
             dev->rates[dev->nrates++] = probe_rates[i];
@@ -308,8 +307,6 @@ static void set_baud(ch9329 *dev, int baud) {
 // The chip did not answer at this rate: move on to the next one. A round over every rate is
 // followed by a pause, so a chip without power does not keep the thread busy.
 static void probe_next(ch9329 *dev, int64_t now) {
-    if (dev->nrates <= 1)
-        return; // fixed rate: GET_INFO is retried at the normal interval
     dev->rate_index = (dev->rate_index + 1) % dev->nrates;
     dev->next_info = dev->rate_index == 0 ? now + PROBE_PAUSE : now;
     set_baud(dev, dev->rates[dev->rate_index]);
@@ -340,7 +337,7 @@ static void link_up(ch9329 *dev) {
     dev->warned_silent = false;
     dev->changed = true;
     // If the link drops again, the rate that worked is tried first.
-    probe_reset(dev, dev->baud, dev->status.baud_fixed);
+    probe_reset(dev, dev->baud);
     dev->next_switch_poll = 0;
     // The CH32V208 firmware answers GET_PARA_CFG with a fixed block, so only ask a CH9329.
     if (!dev->para_cfg_done && s->variant == CH9329_VARIANT_WCH)
@@ -366,13 +363,9 @@ static void on_timeout(ch9329 *dev, int64_t now) {
         }
         return;
     }
-    if (!dev->warned_silent && (dev->nrates <= 1 || dev->rate_index == dev->nrates - 1)) {
-        if (dev->nrates <= 1)
-            fprintf(stderr, "ch9329: no reply at %d baud, address %u; is the target end plugged in?\n", dev->baud,
-                    dev->addr);
-        else
-            fprintf(stderr, "ch9329: no reply at any baud rate, address %u; is the target end plugged in?\n",
-                    dev->addr);
+    if (!dev->warned_silent && dev->rate_index == dev->nrates - 1) {
+        fprintf(stderr, "ch9329: no reply at any baud rate, address %u; is the target end plugged in?\n",
+                dev->addr);
         dev->warned_silent = true;
     }
     probe_next(dev, now);
@@ -529,8 +522,7 @@ ch9329 *ch9329_open(const ch9329_config *cfg) {
     ch9329 *dev = calloc(1, sizeof *dev);
     if (!dev)
         return nullptr;
-    bool fixed = cfg->baud != 0;
-    probe_reset(dev, fixed ? cfg->baud : cfg->preferred_baud, fixed);
+    probe_reset(dev, cfg->preferred_baud);
     dev->fd = serial_open(cfg->path, dev->rates[0]);
     if (dev->fd < 0)
         goto fail_free;
@@ -544,7 +536,6 @@ ch9329 *ch9329_open(const ch9329_config *cfg) {
     dev->notify_ctx = cfg->notify_ctx;
     dev->want_switch = -1;
     dev->status.baud = dev->baud;
-    dev->status.baud_fixed = fixed;
     dev->status.usb_switch = -1;
     dev->status.link = CH9329_LINK_NO_REPLY; // until GET_INFO is answered
     dev->status.variant = cfg->variant;

@@ -44,11 +44,6 @@ static const struct {
     {"Insert", 0x49}, {"Print Screen", 0x46}, {"Pause", 0x48}, {"Scroll Lock", 0x47}, {"Menu", 0x65},
 };
 
-static void heading(mu_Context *ctx, const char *text) {
-    mu_layout_row(ctx, 1, (int[]){-1}, 0);
-    widget_label(ctx, text, ctx->style->colors[MU_COLOR_TITLETEXT]);
-}
-
 // Starts a new grid row every COLUMNS buttons.
 static void grid(mu_Context *ctx, int i) {
     if (i % COLUMNS == 0)
@@ -69,7 +64,7 @@ void view_extra_keys(app *a, mu_Context *ctx) {
         widget_label(ctx, "The keyboard/mouse link is not connected.", WIDGET_COLOR_ERROR);
     }
 
-    heading(ctx, "System");
+    widget_heading(ctx, "System");
     view_grid_row(ctx, COLUMNS);
     if (widget_button(ctx, "Power…", ok))
         app_ask_power(a);
@@ -78,14 +73,14 @@ void view_extra_keys(app *a, mu_Context *ctx) {
     if (widget_button(ctx, "Wake", ok))
         app_send_system(a, CH9329_SYSTEM_WAKE);
 
-    heading(ctx, "Media");
+    widget_heading(ctx, "Media");
     for (int i = 0; i < COUNT(media); i++) {
         grid(ctx, i);
         if (widget_button(ctx, media[i].label, ok))
             app_send_consumer(a, media[i].key);
     }
 
-    heading(ctx, "Missing keys");
+    widget_heading(ctx, "Missing keys");
     int n = 0;
     for (int i = 0; i < COUNT(missing); i++, n++) {
         grid(ctx, n);
@@ -102,7 +97,7 @@ void view_extra_keys(app *a, mu_Context *ctx) {
         mu_pop_id(ctx);
     }
 
-    heading(ctx, "Combinations");
+    widget_heading(ctx, "Combinations");
     view_grid_row(ctx, COLUMNS);
     if (widget_button(ctx, "Ctrl+Alt+Del", ok))
         app_do(a, ACTION_CTRL_ALT_DEL);
@@ -116,7 +111,7 @@ void view_extra_keys(app *a, mu_Context *ctx) {
         mu_pop_id(ctx);
     }
 
-    mu_layout_row(ctx, 2, (int[]){-(10 * em + ctx->style->spacing), 10 * em}, 0);
+    widget_row_right(ctx, 1, 10 * em);
     mu_label(ctx, "");
     if (mu_button(ctx, "Close"))
         app_close_overlay(a);

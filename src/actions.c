@@ -14,7 +14,7 @@ static bool in_session(const app_state *s) {
 
 // The target must be able to receive keys.
 static bool link_ok(const app_state *s) {
-    return in_session(s) && s->have_link && s->link.link == CH9329_LINK_OK;
+    return in_session(s) && s->link.link == CH9329_LINK_OK;
 }
 
 static bool usb_switch(const app_state *s) {

@@ -17,8 +17,8 @@
 #define APP_DIR "uvc-kvm-viewer"
 
 static const char *const bool_names[] = {"false", "true"};
-static const char *const toolbar_names[] = {"shown", "auto", "off"};
-static const char *const toolbar_labels[] = {"Always shown", "At the top edge", "Off"};
+static const char *const toolbar_names[] = {"never", "windowed", "always"};
+static const char *const toolbar_labels[] = {"Never", "Windowed only", "Always"};
 static const char *const host_names[] = {"rctrl", "ralt", "rgui", "menu"};
 static const char *const host_labels[] = {"Right Ctrl", "Right Alt", "Right Super", "Menu"};
 static const char *const mouse_names[] = {"absolute", "relative"};
@@ -26,22 +26,21 @@ static const char *const mouse_labels[] = {"Absolute", "Relative"};
 static const char *const grab_names[] = {"never", "fullscreen", "always"};
 static const char *const grab_labels[] = {"Never", "In fullscreen", "Always"};
 
-#define BOOL(g, k, l) {g, #k, l, OPT_BOOL, offsetof(settings, k), bool_names, nullptr, 2, 0, 0}
-#define CHOICE(g, k, l, n, ls) {g, #k, l, OPT_CHOICE, offsetof(settings, k), n, ls, COUNT(n), 0, 0}
+#define BOOL(g, k, l) {g, #k, l, OPT_BOOL, offsetof(settings, k), bool_names, nullptr, 2}
+#define CHOICE(g, k, l, n, ls) {g, #k, l, OPT_CHOICE, offsetof(settings, k), n, ls, COUNT(n)}
 
 const config_option config_options[] = {
-    BOOL("General", auto_start, "Connect to the last setup at startup"),
-    BOOL("General", start_fullscreen, "Go fullscreen when a session starts"),
-    CHOICE("General", toolbar, "Toolbar", toolbar_names, toolbar_labels),
+    BOOL("General", auto_start, "Auto-connect to a plugged-in setup"),
+    BOOL("General", start_fullscreen, "Start sessions in fullscreen"),
+    CHOICE("General", toolbar, "Show the toolbar", toolbar_names, toolbar_labels),
     BOOL("General", notifications, "Show notifications"),
     CHOICE("Input", host_key, "Host key", host_names, host_labels),
-    CHOICE("Input", mouse_mode, "Mouse mode", mouse_names, mouse_labels),
-    BOOL("Input", hide_cursor, "Hide the cursor over the video"),
-    CHOICE("Input", system_shortcuts, "Send Super, Alt+Tab and similar", grab_names, grab_labels),
-    {"Input", "target_layout", "Target keyboard layout", OPT_CHOICE, offsetof(settings, target_layout), nullptr,
-     nullptr, 0, 0, 0},
-    {"Paste", "paste_confirm_above", "Confirm pastes longer than", OPT_INT, offsetof(settings, paste_confirm_above),
-     nullptr, nullptr, 0, 0, 10000000},
+    CHOICE("Input", mouse_mode, "Default mouse mode", mouse_names, mouse_labels),
+    BOOL("Input", hide_cursor, "Hide host cursor in absolute mode"),
+    CHOICE("Input", system_shortcuts, "Send system keys (Super, Alt+Tab)", grab_names, grab_labels),
+    // The choices come from the keymap list.
+    {"Input", "target_layout", "Target keyboard layout, for paste", OPT_CHOICE, offsetof(settings, target_layout),
+     nullptr, nullptr, 0},
     BOOL("Audio", audio, "Play the capture card's audio"),
 };
 const int config_noptions = COUNT(config_options);
@@ -76,14 +75,13 @@ void settings_defaults(settings *s) {
     *s = (settings){
         .auto_start = false,
         .start_fullscreen = false,
-        .toolbar = TOOLBAR_AUTO,
+        .toolbar = TOOLBAR_ALWAYS,
         .notifications = true,
         .host_key = HOST_KEY_RCTRL,
         .mouse_mode = MOUSE_ABSOLUTE,
-        .hide_cursor = true,
+        .hide_cursor = false,
         .system_shortcuts = GRAB_FULLSCREEN,
         .target_layout = keymap_find("us"),
-        .paste_confirm_above = 1000,
         .audio = true,
     };
 }
@@ -138,7 +136,6 @@ static void settings_from_section(settings *s, const inidoc_section *sec) {
             continue;
         switch (opt->type) {
         case OPT_BOOL: parse_bool(v, config_bool(s, opt)); break;
-        case OPT_INT: parse_int(v, opt->min, opt->max, config_int(s, opt)); break;
         case OPT_CHOICE:
             for (int c = 0; c < config_choice_count(opt); c++)
                 if (!strcmp(v, config_choice_name(opt, c)))
@@ -148,16 +145,16 @@ static void settings_from_section(settings *s, const inidoc_section *sec) {
     }
 }
 
+// Settings older versions had. They are dropped rather than kept as unknown keys.
+static const char *const removed_settings[] = {"paste_confirm_above"};
+
 static void settings_to_section(settings *s, inidoc_section *sec) {
-    char buf[32];
+    for (int i = 0; i < COUNT(removed_settings); i++)
+        inidoc_unset(sec, removed_settings[i]);
     for (int i = 0; i < config_noptions; i++) {
         const config_option *opt = &config_options[i];
         switch (opt->type) {
         case OPT_BOOL: inidoc_set(sec, opt->key, *config_bool(s, opt) ? "true" : "false"); break;
-        case OPT_INT:
-            snprintf(buf, sizeof buf, "%d", *config_int(s, opt));
-            inidoc_set(sec, opt->key, buf);
-            break;
         case OPT_CHOICE: inidoc_set(sec, opt->key, config_choice_name(opt, *config_int(s, opt))); break;
         }
     }
@@ -165,6 +162,7 @@ static void settings_to_section(settings *s, inidoc_section *sec) {
 
 // --- Setups ------------------------------------------------------------------------------
 
+// "baud" held a fixed rate in older versions; it is dropped, as the rate is always detected.
 static const char *const setup_keys[] = {"video", "serial", "width", "height", "fps", "baud", "detected_baud",
                                          "last_used"};
 
@@ -185,8 +183,6 @@ static bool setup_from_section(setup *st, const inidoc_section *sec) {
         parse_int(v, 1, 16384, &st->height);
     if ((v = inidoc_get(sec, "fps")))
         parse_int(v, 1, 1000, &st->fps);
-    if ((v = inidoc_get(sec, "baud")) && strcmp(v, "auto") != 0)
-        parse_int(v, 1200, 115200, &st->baud);
     if ((v = inidoc_get(sec, "detected_baud")))
         parse_int(v, 1200, 115200, &st->detected_baud);
     if ((v = inidoc_get(sec, "last_used")))
@@ -215,11 +211,6 @@ static void setup_to_section(const setup *st, inidoc_section *sec) {
         snprintf(buf, sizeof buf, "%d", st->fps);
         inidoc_set(sec, "fps", buf);
     }
-    if (st->baud)
-        snprintf(buf, sizeof buf, "%d", st->baud);
-    else
-        copy_str(buf, sizeof buf, "auto");
-    inidoc_set(sec, "baud", buf);
     if (st->detected_baud) {
         snprintf(buf, sizeof buf, "%d", st->detected_baud);
         inidoc_set(sec, "detected_baud", buf);
@@ -472,8 +463,6 @@ void state_from_text(window_state *st, const char *text) {
         const char *x = inidoc_get(s, "x"), *y = inidoc_get(s, "y");
         st->has_position = x && y && parse_int(x, -65535, 65535, &st->x) && parse_int(y, -65535, 65535, &st->y);
     }
-    if ((s = inidoc_find(&doc, "toolbar")) && (v = inidoc_get(s, "pinned")))
-        parse_bool(v, &st->toolbar_pinned);
     inidoc_free(&doc);
 }
 
@@ -493,8 +482,6 @@ char *state_to_text(const window_state *st) {
         snprintf(buf, sizeof buf, "%d", st->y);
         inidoc_set(s, "y", buf);
     }
-    s = inidoc_add(&doc, "toolbar");
-    inidoc_set(s, "pinned", st->toolbar_pinned ? "true" : "false");
     char *text = inidoc_serialize(&doc);
     inidoc_free(&doc);
     return text;

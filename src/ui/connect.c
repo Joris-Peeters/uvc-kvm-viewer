@@ -31,11 +31,6 @@ static const char *node_name(const char *node) {
     return slash ? slash + 1 : node;
 }
 
-static void heading(mu_Context *ctx, const char *text) {
-    mu_layout_row(ctx, 1, (int[]){-1}, 0);
-    widget_label(ctx, text, ctx->style->colors[MU_COLOR_TITLETEXT]);
-}
-
 // "Label  [control]", with the label column the same width everywhere.
 static void field_row(mu_Context *ctx, int label_w, const char *label) {
     mu_layout_row(ctx, 2, (int[]){label_w, -1}, 0);
@@ -57,29 +52,20 @@ static void probe_line(mu_Context *ctx, const connect_state *c) {
     } else if (c->probe.link == CH9329_LINK_DOWN) {
         snprintf(text, sizeof text, "The serial port stopped working.");
         color = WIDGET_COLOR_ERROR;
-    } else if (c->probe.baud_fixed) {
-        snprintf(text, sizeof text, "No reply at %d baud yet. The chip answers once the target is on.",
-                 c->probe.baud);
     } else {
         snprintf(text, sizeof text, "Looking for the chip (trying %d baud). It answers once the target is on.",
                  c->probe.baud);
     }
-    if (*text) {
-        mu_layout_row(ctx, 1, (int[]){-1}, 0);
-        mu_Color saved = ctx->style->colors[MU_COLOR_TEXT];
-        ctx->style->colors[MU_COLOR_TEXT] = color;
-        mu_text(ctx, text);
-        ctx->style->colors[MU_COLOR_TEXT] = saved;
-    }
+    if (*text)
+        widget_text(ctx, text, color);
 }
 
 static void known_setups(app *a, mu_Context *ctx, const app_state *s) {
     const config *cfg = s->cfg;
     if (!cfg->nsetups)
         return;
-    heading(ctx, "Known setups");
+    widget_heading(ctx, "Known setups");
     int bw = widget_text_width(ctx, "Connect") + 4 * ctx->style->padding;
-    int dw = widget_text_width(ctx, "Delete") + 4 * ctx->style->padding;
     for (int i = 0; i < cfg->nsetups; i++) {
         char label[256];
         app_setup_label(a, i, label, sizeof label);
@@ -89,7 +75,7 @@ static void known_setups(app *a, mu_Context *ctx, const app_state *s) {
             snprintf(label + strlen(label), sizeof label - strlen(label), ", %dx%d@%d", st->width, st->height,
                      st->fps);
         mu_push_id(ctx, &i, sizeof i);
-        mu_layout_row(ctx, 3, (int[]){-(bw + dw + 2 * ctx->style->spacing), bw, dw}, 0);
+        widget_row_right(ctx, 2, bw);
         widget_label(ctx, label, present ? ctx->style->colors[MU_COLOR_TEXT] : WIDGET_COLOR_DIM);
         if (present) {
             if (mu_button(ctx, "Connect")) {
@@ -117,11 +103,11 @@ void view_connect(app *a, mu_Context *ctx) {
     int row = view_row_height(ctx) + ctx->style->spacing;
     int rows = 16 + (s->cfg->nsetups ? s->cfg->nsetups + 1 : 0);
     mu_Rect r = widget_fit(ctx, "Connect", 42 * em, rows * row + ctx->style->title_height, s->win_w, s->win_h);
-    if (!widget_begin_panel(ctx, "Connect", r, WIDGET_PANEL_OVERLAY))
+    if (!widget_begin_panel(ctx, "Connect", r, WIDGET_PANEL_BASE))
         return;
     int label_w = 9 * em;
 
-    heading(ctx, "Capture card");
+    widget_heading(ctx, "Capture card");
     static item_list cards, sizes, rates, ports;
     cards.n = sizes.n = rates.n = ports.n = 0;
     for (int i = 0; i < d->ncards; i++)
@@ -153,7 +139,7 @@ void view_connect(app *a, mu_Context *ctx) {
         widget_label(ctx, c->choice.note, WIDGET_COLOR_DIM);
     }
 
-    heading(ctx, "Serial port");
+    widget_heading(ctx, "Serial port");
     for (int i = 0; i < d->nports; i++)
         add(&ports, "%s (%s)", d->ports[i].name, node_name(d->ports[i].node));
     field_row(ctx, label_w, "Device");
@@ -162,26 +148,20 @@ void view_connect(app *a, mu_Context *ctx) {
         app_select_port(a, sel);
     probe_line(ctx, c);
 
-    mu_layout_row(ctx, 1, (int[]){-1}, ctx->style->padding);
-    mu_label(ctx, "");
-    mu_layout_row(ctx, 1, (int[]){12 * em}, 0);
+    widget_gap(ctx);
+    mu_layout_row(ctx, 1, (int[]){-1}, 0);
     if (widget_button(ctx, "Connect", c->card >= 0 && c->port >= 0 && c->choice_ok))
         app_connect_selected(a);
-    if (*c->error) {
-        mu_layout_row(ctx, 1, (int[]){-1}, 0);
-        mu_Color saved = ctx->style->colors[MU_COLOR_TEXT];
-        ctx->style->colors[MU_COLOR_TEXT] = WIDGET_COLOR_ERROR;
-        mu_text(ctx, c->error);
-        ctx->style->colors[MU_COLOR_TEXT] = saved;
-    }
+    if (*c->error)
+        widget_text(ctx, c->error, WIDGET_COLOR_ERROR);
+    widget_gap(ctx);
 
     known_setups(a, ctx, s);
 
-    mu_layout_row(ctx, 1, (int[]){-1}, ctx->style->padding);
-    mu_label(ctx, "");
+    widget_gap(ctx);
     char hint[96];
     snprintf(hint, sizeof hint, "%s+/ lists the keyboard shortcuts.", s->host_name);
-    mu_layout_row(ctx, 3, (int[]){-(20 * em + 2 * ctx->style->spacing), 10 * em, 10 * em}, 0);
+    widget_row_right(ctx, 2, 10 * em);
     widget_label(ctx, hint, WIDGET_COLOR_DIM);
     if (mu_button(ctx, "Shortcuts"))
         app_do(a, ACTION_SHORTCUTS);
