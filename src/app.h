@@ -11,6 +11,7 @@
 #include "ch9329.h"
 #include "config.h"
 #include "devscan.h"
+#include "grab.h"
 #include "notify.h"
 #include "ui.h"
 
@@ -63,7 +64,8 @@ typedef struct app_state {
     audio_status audio;
     char audio_error[160];
     int mouse_mode;          // MOUSE_ABSOLUTE or MOUSE_RELATIVE
-    bool mouse_captured;     // relative mode, pointer captured
+    grab_level grab;         // whether keyboard and mouse go to the target now
+    grab_level grab_active;  // the level a capture goes to
     bool fullscreen;
     bool toolbar_visible;    // the toolbar is on, and on screen or sliding in
     bool toolbar_docked;     // in a window: above the video, which is shrunk to make room

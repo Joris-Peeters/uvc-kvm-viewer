@@ -16,12 +16,12 @@ shortcuts list, toolbar and notifications. There are no other windows. A second 
 tiling Wayland compositor would be placed as a tile next to the video, and it cannot float over
 a fullscreen window.
 
-Who gets the keyboard:
+Who gets the keyboard and mouse:
 
 - While an overlay that takes input is open (settings, extra keys, info, shortcuts), keys go to
   that overlay. Esc closes it.
-- Otherwise every key goes to the target, except shortcuts with the host key (see
-  [Keyboard shortcuts](#keyboard-shortcuts)).
+- Otherwise they go to the target while it is [captured](#capture), except shortcuts with the
+  host key (see [Keyboard shortcuts](#keyboard-shortcuts)).
 
 Opening an overlay releases every key and mouse button on the target first, so nothing stays
 held while the user is busy in the UI.
@@ -122,24 +122,52 @@ path when two identical ones are plugged in. The app does not try to tell them a
 There are two modes. The default is set in the settings, and Host+M switches between them.
 
 - **Absolute.** The pointer position inside the video maps to the target's 0..4095 range on
-  each axis. Outside the video (on the black bars) nothing is sent. The host cursor can be
-  hidden over the video (setting `hide_cursor`), because the target draws its own.
-- **Relative.** The first click on the video captures the pointer: it is hidden and locked to
-  the window, and movement is sent as relative motion. Pressing and releasing the **host key
-  on its own** releases the capture. A notification says so: "Mouse captured. RCtrl to
-  release, RCtrl+/ for shortcuts."
+  each axis. Outside the video (on the black bars) nothing is sent. While captured, the host
+  cursor can be hidden over the video (setting `hide_cursor`), because the target draws its
+  own.
+- **Relative.** While captured, the pointer is hidden and locked to the window, and movement
+  is sent as relative motion.
 
-Switching modes releases all mouse buttons first.
+Switching modes releases all keys and mouse buttons first. The [capture](#capture) state
+stays: switching to relative while captured locks the pointer at once.
 
-### Keyboard
+### Capture
 
-- Every key goes to the target, apart from host key combinations. The host key itself is never
-  sent.
-- **System shortcuts.** Desktops keep keys like Super and Alt+Tab for themselves. With
-  `system_shortcuts` enabled, the app asks the compositor to pass them to the window instead
-  (keyboard grab). The default is `fullscreen`: grabbed while fullscreen, not otherwise.
-- **The target's lock LEDs** (Num, Caps and Scroll Lock) are read from the chip and shown in
-  the toolbar.
+Keyboard and mouse share one capture state:
+
+| State | Keyboard and mouse | Desktop shortcuts (Super, Alt+Tab…) | Pointer in relative mode |
+|---|---|---|---|
+| **Released** | Stay with the host. Nothing goes to the target | Host | Free |
+| **Captured** | Go to the target | Host | Locked to the window |
+| **Exclusive** | Go to the target | Target | Locked to the window |
+
+Host key combinations work in every state, and the host key itself is never sent. The target's
+lock LEDs (Num, Caps and Scroll Lock) are read from the chip and shown in the toolbar, next to
+the state.
+
+**The active level** is Captured or Exclusive. The setting `exclusive_capture` chooses it for
+each window mode: by default Exclusive in fullscreen and Captured in a window. **Host+G**
+switches between the two, and captures, until the window next enters or leaves fullscreen, the
+same way Host+T does for the toolbar.
+
+In Exclusive, the app asks the compositor to pass desktop shortcuts to the window (keyboard
+grab), and Alt+Tab is not kept back for the desktop. The host key is the way out. If the grab
+fails, one notification says so, and desktop shortcuts stay with the host.
+
+- A session starts captured at the active level.
+- **The host key on its own** (pressed and released with no other key) releases.
+- **A click on the video** captures again. That click is not sent to the target.
+- **The window gaining focus** captures again, with `capture_on_focus` on. Off (the default),
+  the state stays as it was.
+- **Focus.** Without focus the window gets no keys, so losing focus only releases what is held
+  on the target. With the absolute mouse the state stays: moving, clicking and scrolling over
+  the video still go to the target, so a viewer on one monitor works while another window has
+  focus. The relative mouse is released, as the pointer cannot stay locked.
+- **Overlays** and the connect panel suspend capture: the app behaves as Released. Closing an
+  overlay brings back the state from before it opened.
+
+Every drop to a lower level, to Released or from Exclusive to Captured, releases all keys and
+mouse buttons on the target. A key pressed during a [paste](#paste) cancels it in every state.
 
 ### Releasing keys
 
@@ -147,6 +175,7 @@ Every key, media key and mouse button is released on the target when:
 
 - the window loses focus;
 - an overlay opens;
+- the [capture](#capture) state drops to a lower level, such as with the host key;
 - the mouse mode changes;
 - the session disconnects, or the app quits;
 - the serial link comes back after being lost.
@@ -193,6 +222,7 @@ Ctrl can pick another key.
 | Host+F | Toggle fullscreen |
 | Host+V | Paste the clipboard as keystrokes |
 | Host+M | Switch between absolute and relative mouse |
+| Host+G | Switch between captured and exclusive capture |
 | Host+Del | Send Ctrl+Alt+Del |
 | Host+K | Extra keys |
 | Host+U | USB-A switch (CH32V208 devices only) |
@@ -202,7 +232,7 @@ Ctrl can pick another key.
 | Host+/ | List all shortcuts |
 | Host+D | Disconnect, back to the connect panel |
 | Host+Q | Quit |
-| Host (alone) | Release the captured mouse |
+| Host (alone) | Release capture |
 | Esc | Close the open overlay |
 | Any key during paste | Cancel the paste |
 
@@ -227,17 +257,18 @@ Host+T turns it off or on until the window next enters or leaves fullscreen.
 
 - Buttons: mouse mode, paste, Ctrl+Alt+Del, extra keys, info, USB-A switch (when supported),
   fullscreen, settings, disconnect.
-- Status: the target's Num, Caps and Scroll Lock LEDs, the keyboard/mouse link state, and the
-  capture size and frame rate.
+- Status: the [capture](#capture) state (Released, Captured or Exclusive; its tooltip says
+  what it means and which keys change it), the target's Num, Caps and Scroll Lock LEDs, the
+  keyboard/mouse link state, and the capture size and frame rate.
 
-In relative mode the pointer is captured, so the toolbar can only be reached after releasing
-it with the host key.
+With the relative mouse captured, the pointer is locked to the window, so the toolbar can only
+be reached after releasing it with the host key.
 
 ### Notifications
 
 Short messages in a corner that disappear after a few seconds. Examples:
 
-- mouse mode switched, mouse captured;
+- mouse mode switched, captured or exclusive capture chosen with Host+G;
 - USB-A port switched;
 - paste progress, finished or cancelled.
 
@@ -263,7 +294,7 @@ the config file.
 ### Shortcuts
 
 Host+/ shows the [shortcut table](#keyboard-shortcuts) with the configured host key filled in.
-The connect panel and the "mouse captured" notification point to it.
+The connect panel points to it.
 
 ### Info
 
@@ -288,9 +319,10 @@ for bug reports.
 | General | `notifications` | `true`, `false` | `true` | Show informational notifications. Errors always show |
 | Input | `host_key` | `rctrl`, `ralt`, `rgui`, `menu` | `rctrl` | The key for shortcuts. Never sent to the target |
 | Input | `mouse_mode` | `absolute`, `relative` | `absolute` | Mouse mode at the start of a session |
-| Input | `hide_cursor` | `true`, `false` | `false` | Hide the host cursor over the video in absolute mode |
-| Input | `system_shortcuts` | `never`, `fullscreen`, `always` | `fullscreen` | When Super, Alt+Tab and similar go to the target |
 | Input | `target_layout` | `us`, … | `us` | The target's keyboard layout, used by paste |
+| Capture | `exclusive_capture` | `never`, `fullscreen`, `always` | `fullscreen` | When capture is Exclusive: Super, Alt+Tab and similar go to the target too |
+| Capture | `capture_on_focus` | `true`, `false` | `false` | The window gaining focus captures, even after a release with the host key |
+| Capture | `hide_cursor` | `true`, `false` | `false` | Hide the host cursor over the video while captured with the absolute mouse |
 | Audio | `audio` | `true`, `false` | `true` | Play the capture card's audio |
 
 **Audio.** There is no device choice. The input is the audio interface of the capture card
@@ -322,9 +354,10 @@ toolbar = always
 notifications = true
 host_key = rctrl
 mouse_mode = absolute
-hide_cursor = false
-system_shortcuts = fullscreen
 target_layout = us
+exclusive_capture = fullscreen
+capture_on_focus = false
+hide_cursor = false
 audio = true
 
 [setup.1]

@@ -10,6 +10,7 @@ static const char *example = "[settings]\n"
                              "host_key = menu\n"
                              "mouse_mode = relative\n"
                              "paste_confirm_above = 50\n" // removed: dropped on save
+                             "system_shortcuts = always\n" // replaced by exclusive_capture
                              "audio = maybe\n" // invalid: keeps the default
                              "future_setting = 7\n"
                              "\n"
@@ -42,7 +43,8 @@ int main(void) {
     CHECK(c.settings.host_key == HOST_KEY_MENU);
     CHECK(c.settings.mouse_mode == MOUSE_RELATIVE);
     CHECK(c.settings.audio);
-    CHECK(c.settings.system_shortcuts == GRAB_FULLSCREEN);
+    CHECK(c.settings.exclusive_capture == EXCLUSIVE_FULLSCREEN);
+    CHECK(!c.settings.capture_on_focus);
     CHECK(c.settings.target_layout == 0);
 
     // Sorted by last_used, most recent first.
@@ -71,6 +73,8 @@ int main(void) {
     CHECK(!inidoc_get(&again.setups[1].extra, "baud")); // fixed rates are gone
     CHECK(!strstr(text, "\nbaud ="));
     CHECK(!strstr(text, "paste_confirm_above"));
+    CHECK(!strstr(text, "system_shortcuts"));
+    CHECK(strstr(text, "exclusive_capture = fullscreen\n"));
     CHECK_STR(inidoc_get(inidoc_find(&again.doc, "settings"), "future_setting"), "7");
     CHECK_STR(inidoc_get(inidoc_find(&again.doc, "plugin"), "kept"), "yes");
     CHECK_STR(inidoc_get(inidoc_find(&again.doc, "setup.1"), "last_used"), "2027-01-15T08:00:00Z");

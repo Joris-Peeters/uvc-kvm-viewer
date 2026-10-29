@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "build_config.h"
+#include "grab.h"
 #include "input.h"
 #include "keymap.h"
 #include "paste.h"
@@ -57,7 +58,9 @@ struct app {
     input_state in;
     ch9329_button ui_buttons; // mouse buttons pressed on the UI: their release goes there too
     float mouse_x, mouse_y;   // render coordinates; negative while the pointer is outside
-    bool cursor_hidden;
+    grab grab;
+    bool rel_mouse, cursor_hidden;
+    bool kb_grab_failed, rel_mouse_failed; // said once
     bool toolbar_toggled;     // Host+T flipped the configured toolbar state
     bool toolbar_revealed;    // fullscreen: the pointer is at the top edge or on the toolbar
     float toolbar_from, toolbar_to;
@@ -213,14 +216,7 @@ static void ui_input(app *a, const SDL_Event *e) {
     a->dirty = true;
 }
 
-// --- Window, cursor, keyboard grab -------------------------------------------------------
-
-static void update_grab(app *a) {
-    int mode = a->cfg.settings.system_shortcuts;
-    bool want = a->st.mode == APP_SESSION &&
-                (mode == GRAB_ALWAYS || (mode == GRAB_FULLSCREEN && a->st.fullscreen));
-    SDL_SetWindowKeyboardGrab(a->window, want);
-}
+// --- Window and capture ------------------------------------------------------------------
 
 // The video area: the window, minus the toolbar when it sits above the video.
 static input_rect video_rect(const app *a) {
@@ -234,13 +230,48 @@ static bool pointer_over_ui(app *a) {
     return a->st.mode == APP_CONNECT || a->st.overlay != OVERLAY_NONE || ui_hit(a->u, a->mouse_x, a->mouse_y);
 }
 
-static void update_cursor(app *a) {
-    bool hide = false;
-    if (a->st.mode == APP_SESSION && !a->st.mouse_captured && a->st.mouse_mode == MOUSE_ABSOLUTE &&
-        a->cfg.settings.hide_cursor && !pointer_over_ui(a) && a->tex) {
-        int x, y;
-        hide = input_map_abs(video_rect(a), a->mouse_x, a->mouse_y, &x, &y);
+// In absolute mode the target draws its own pointer, so the host cursor can hide over the video
+// while captured.
+static bool hide_cursor(app *a, grab_level level) {
+    if (level == GRAB_RELEASED || a->st.mouse_mode != MOUSE_ABSOLUTE || !a->cfg.settings.hide_cursor || !a->tex ||
+        pointer_over_ui(a))
+        return false;
+    int x, y;
+    return input_map_abs(video_rect(a), a->mouse_x, a->mouse_y, &x, &y);
+}
+
+// Applies the capture level from a->grab. The only place that calls SDL's keyboard grab,
+// relative mouse and cursor functions. Call it after every change to a->grab.
+static void update_capture(app *a) {
+    grab_level was = a->st.grab, level = grab_get(&a->grab), active = grab_active(&a->grab);
+    if (level < was && a->link) {
+        // Nothing stays held on the target after a drop. The host key's state is kept, as it
+        // may still be held, after Host+G for one.
+        ch9329_release_all(a->link);
+        a->in.buttons = 0;
     }
+    if (level != was || active != a->st.grab_active)
+        a->dirty = true;
+    a->st.grab = level;
+    a->st.grab_active = active;
+
+    bool kb = level == GRAB_EXCLUSIVE;
+    if (kb != (was == GRAB_EXCLUSIVE)) {
+        if (!SDL_SetWindowKeyboardGrab(a->window, kb) && kb && !a->kb_grab_failed) {
+            a->kb_grab_failed = true;
+            say(a, NOTE_ERROR, NOTE_KEY_GRAB,
+                "Cannot grab the keyboard: %s. Desktop shortcuts stay with this computer.", SDL_GetError());
+        }
+    }
+    bool rel = level != GRAB_RELEASED && a->st.mouse_mode == MOUSE_RELATIVE;
+    if (rel != a->rel_mouse) {
+        a->rel_mouse = rel;
+        if (!SDL_SetWindowRelativeMouseMode(a->window, rel) && rel && !a->rel_mouse_failed) {
+            a->rel_mouse_failed = true;
+            say(a, NOTE_ERROR, NOTE_KEY_GRAB, "Cannot lock the pointer: %s.", SDL_GetError());
+        }
+    }
+    bool hide = hide_cursor(a, level);
     if (hide != a->cursor_hidden) {
         a->cursor_hidden = hide;
         if (hide)
@@ -260,14 +291,6 @@ static void set_title(app *a) {
 }
 
 // --- Releasing ---------------------------------------------------------------------------
-
-static void release_capture(app *a) {
-    if (!a->st.mouse_captured)
-        return;
-    a->st.mouse_captured = false;
-    SDL_SetWindowRelativeMouseMode(a->window, false);
-    a->dirty = true;
-}
 
 // Releases every key, media key and mouse button on the target.
 static void release_all(app *a) {
@@ -325,14 +348,18 @@ static void open_overlay(app *a, overlay ov) {
     if (a->st.overlay == ov)
         return;
     release_all(a);
-    release_capture(a);
     a->st.overlay = ov;
+    grab_set_overlay(&a->grab, true);
+    update_capture(a);
     a->info_next = 0;
     a->dirty = true;
 }
 
+// Capture comes back as it was before the overlay opened.
 void app_close_overlay(app *a) {
     a->st.overlay = OVERLAY_NONE;
+    grab_set_overlay(&a->grab, false);
+    update_capture(a);
     a->dirty = true;
 }
 
@@ -525,8 +552,8 @@ static void enter_connect(app *a) {
     if (a->st.fullscreen)
         SDL_SetWindowFullscreen(a->window, false); // the connect panel is a windowed dialog
     set_title(a);
-    update_grab(a);
-    update_cursor(a);
+    grab_end(&a->grab);
+    update_capture(a);
 }
 
 // --- Session -----------------------------------------------------------------------------
@@ -625,7 +652,6 @@ static bool start_session(app *a, const char *video, const char *serial, int w, 
 
     a->st.mode = APP_SESSION;
     a->st.overlay = OVERLAY_NONE;
-    a->st.mouse_captured = false;
     a->toolbar_toggled = false;
     a->toolbar_revealed = false;
     a->st.toolbar_offset = a->toolbar_from = a->toolbar_to = toolbar_target(a);
@@ -636,7 +662,9 @@ static bool start_session(app *a, const char *video, const char *serial, int w, 
     if (a->cfg.settings.start_fullscreen)
         SDL_SetWindowFullscreen(a->window, true);
     set_title(a);
-    update_grab(a);
+    grab_start(&a->grab);
+    grab_set_relative(&a->grab, a->st.mouse_mode == MOUSE_RELATIVE);
+    update_capture(a);
     update_toolbar(a);
     a->dirty = true;
     return true;
@@ -646,7 +674,8 @@ static void end_session(app *a) {
     if (a->st.mode != APP_SESSION)
         return;
     paste_finish(a, "Paste stopped");
-    release_capture(a);
+    grab_end(&a->grab);
+    update_capture(a);
     close_link(a); // releases everything on the target first
     close_audio(a);
     capture_close(a->cap);
@@ -821,17 +850,20 @@ bool app_can(const app *a, action_id id) {
     return id >= 0 && id < ACTION_COUNT && actions[id].available(&a->st);
 }
 
+// Capture stays as it is: switching to relative while captured locks the pointer at once.
 static void set_mouse_mode(app *a, int mode) {
-    release_capture(a);
     release_all(a);
     a->st.mouse_mode = mode;
     if (a->link)
         ch9329_set_mouse_mode(a->link, mode == MOUSE_RELATIVE ? CH9329_MOUSE_REL : CH9329_MOUSE_ABS);
-    if (mode == MOUSE_RELATIVE)
+    grab_set_relative(&a->grab, mode == MOUSE_RELATIVE);
+    update_capture(a);
+    if (mode == MOUSE_ABSOLUTE)
+        say(a, NOTE_INFO, NOTE_KEY_MOUSE, "Absolute mouse.");
+    else if (a->st.grab == GRAB_RELEASED)
         say(a, NOTE_INFO, NOTE_KEY_MOUSE, "Relative mouse. Click the video to capture the pointer.");
     else
-        say(a, NOTE_INFO, NOTE_KEY_MOUSE, "Absolute mouse.");
-    update_cursor(a);
+        say(a, NOTE_INFO, NOTE_KEY_MOUSE, "Relative mouse.");
 }
 
 void app_do(app *a, action_id id) {
@@ -850,6 +882,15 @@ void app_do(app *a, action_id id) {
         break;
     case ACTION_MOUSE_MODE:
         set_mouse_mode(a, a->st.mouse_mode == MOUSE_ABSOLUTE ? MOUSE_RELATIVE : MOUSE_ABSOLUTE);
+        break;
+    case ACTION_GRAB:
+        grab_flip(&a->grab);
+        update_capture(a);
+        if (a->st.grab_active == GRAB_EXCLUSIVE)
+            say(a, NOTE_INFO, NOTE_KEY_GRAB,
+                "Exclusive capture: desktop shortcuts go to the target. Press %s to leave.", a->st.host_name);
+        else
+            say(a, NOTE_INFO, NOTE_KEY_GRAB, "Captured: desktop shortcuts stay with this computer.");
         break;
     case ACTION_CTRL_ALT_DEL:
         app_send_tap(a, CH9329_MOD_LEFT_CTRL | CH9329_MOD_LEFT_ALT, (uint8_t)SDL_SCANCODE_DELETE);
@@ -918,8 +959,8 @@ static void setting_changed(app *a, const config_option *opt) {
     if (!strcmp(opt->key, "host_key")) {
         a->in.host = host_scancode(s->host_key);
         copy_str(a->st.host_name, sizeof a->st.host_name, host_name(s->host_key));
-    } else if (!strcmp(opt->key, "system_shortcuts")) {
-        update_grab(a);
+    } else if (!strcmp(opt->key, "exclusive_capture")) {
+        grab_unflip(&a->grab);
     } else if (!strcmp(opt->key, "toolbar")) {
         a->toolbar_toggled = false;
         update_toolbar(a);
@@ -931,6 +972,7 @@ static void setting_changed(app *a, const config_option *opt) {
             if (a->notes.items[i].level == NOTE_INFO && a->notes.items[i].key != NOTE_KEY_PASTE)
                 notify_remove(&a->notes, a->notes.items[i].key);
     }
+    update_capture(a);
     save_config(a);
     a->dirty = true;
 }
@@ -971,10 +1013,16 @@ static void on_key(app *a, const SDL_Event *e) {
         return;
     }
     switch (r) {
-    case KEY_TO_TARGET: input_send_key(a->link, sc, down); break;
+    case KEY_TO_TARGET:
+        if (a->st.grab != GRAB_RELEASED)
+            input_send_key(a->link, sc, down);
+        break;
     case KEY_TO_UI: ui_input(a, e); break;
     case KEY_SHORTCUT: run_shortcut(a, sc); break;
-    case KEY_HOST_ALONE: release_capture(a); break;
+    case KEY_HOST_ALONE:
+        grab_host(&a->grab);
+        update_capture(a);
+        break;
     case KEY_SWALLOW: break;
     }
 }
@@ -983,13 +1031,18 @@ static void on_mouse(app *a, const SDL_Event *ev) {
     SDL_Event e = *ev;
     SDL_ConvertEventToRenderCoordinates(a->renderer, &e);
     bool session = a->st.mode == APP_SESSION && a->st.overlay == OVERLAY_NONE;
+    bool captured = a->st.grab != GRAB_RELEASED;
 
-    if (session && a->st.mouse_captured) {
-        // Relative mode: everything goes to the target, in the raw deltas SDL gives.
+    if (captured && a->st.mouse_mode == MOUSE_RELATIVE) {
+        // Relative mode: everything goes to the target, in the raw deltas SDL gives. The
+        // release of the click that captured is not sent, as its press was not.
         switch (ev->type) {
         case SDL_EVENT_MOUSE_MOTION: input_send_motion(&a->in, a->link, ev->motion.xrel, ev->motion.yrel); break;
-        case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        case SDL_EVENT_MOUSE_BUTTON_UP: input_send_button(&a->in, a->link, ev->button.button, ev->button.down); break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: input_send_button(&a->in, a->link, ev->button.button, true); break;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (a->in.buttons & input_button(ev->button.button))
+                input_send_button(&a->in, a->link, ev->button.button, false);
+            break;
         case SDL_EVENT_MOUSE_WHEEL:
             input_send_wheel(&a->in, a->link,
                              ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev->wheel.y : ev->wheel.y);
@@ -1031,7 +1084,7 @@ static void on_mouse(app *a, const SDL_Event *ev) {
             a->ui_buttons |= bit;
         else if (e.type == SDL_EVENT_MOUSE_BUTTON_UP)
             a->ui_buttons &= ~bit;
-        update_cursor(a);
+        update_capture(a);
         return;
     }
     if (a->st.toolbar_visible)
@@ -1042,7 +1095,7 @@ static void on_mouse(app *a, const SDL_Event *ev) {
     bool inside = a->tex && input_map_abs(vr, a->mouse_x, a->mouse_y, &x, &y);
     switch (e.type) {
     case SDL_EVENT_MOUSE_MOTION:
-        if (a->st.mouse_mode != MOUSE_ABSOLUTE || !a->link || !a->tex)
+        if (!captured || a->st.mouse_mode != MOUSE_ABSOLUTE || !a->link || !a->tex)
             break;
         if (!inside && a->in.buttons) {
             // Dragging out of the video: keep the target's pointer on the edge.
@@ -1052,32 +1105,30 @@ static void on_mouse(app *a, const SDL_Event *ev) {
         if (inside)
             ch9329_mouse_move_abs(a->link, x, y);
         break;
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
         if (!inside)
             break;
-        if (a->st.mouse_mode == MOUSE_RELATIVE) {
-            // The first click captures the pointer, and is not sent.
-            a->st.mouse_captured = SDL_SetWindowRelativeMouseMode(a->window, true);
-            if (a->st.mouse_captured)
-                say(a, NOTE_INFO, NOTE_KEY_MOUSE, "Mouse captured. %s to release, %s+/ for shortcuts.",
-                     a->st.host_name, a->st.host_name);
+        // A click captures, and the click that captured is not sent.
+        bool send = grab_click(&a->grab);
+        update_capture(a);
+        if (!send || a->st.mouse_mode == MOUSE_RELATIVE)
             break;
-        }
         if (a->link)
             ch9329_mouse_move_abs(a->link, x, y);
         input_send_button(&a->in, a->link, e.button.button, true);
         break;
+    }
     case SDL_EVENT_MOUSE_BUTTON_UP:
         if (a->in.buttons & bit)
             input_send_button(&a->in, a->link, e.button.button, false);
         break;
     case SDL_EVENT_MOUSE_WHEEL:
-        if (inside && a->st.mouse_mode == MOUSE_ABSOLUTE)
+        if (captured && inside && a->st.mouse_mode == MOUSE_ABSOLUTE)
             input_send_wheel(&a->in, a->link, e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y);
         break;
     default: break;
     }
-    update_cursor(a);
+    update_capture(a);
 }
 
 // --- Main loop ---------------------------------------------------------------------------
@@ -1104,15 +1155,21 @@ void app_handle_event(app *a, const SDL_Event *e) {
     case SDL_EVENT_QUIT: a->running = false; break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         release_all(a);
-        release_capture(a);
         a->ui_buttons = 0;
+        grab_set_focus(&a->grab, false);
+        update_capture(a);
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        grab_set_focus(&a->grab, true);
+        update_capture(a);
         break;
     case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
     case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
         a->st.fullscreen = e->type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
         a->toolbar_revealed = false;
         a->toolbar_toggled = false; // each window mode follows its setting again
-        update_grab(a);
+        grab_set_fullscreen(&a->grab, a->st.fullscreen);
+        update_capture(a);
         update_toolbar(a);
         a->dirty = true;
         break;
@@ -1319,7 +1376,7 @@ void app_render(app *a) {
     }
     ui_draw(a->u);
     SDL_RenderPresent(a->renderer);
-    update_cursor(a);
+    update_capture(a);
 }
 
 // --- Lifecycle ---------------------------------------------------------------------------
@@ -1346,7 +1403,11 @@ app *app_create(SDL_Window *window, SDL_Renderer *renderer, ui *u, const window_
     a->st.devs = &a->devs;
     copy_str(a->st.host_name, sizeof a->st.host_name, host_name(a->cfg.settings.host_key));
     input_init(&a->in, host_scancode(a->cfg.settings.host_key));
-    a->st.fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+    SDL_WindowFlags flags = SDL_GetWindowFlags(window);
+    a->st.fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
+    grab_init(&a->grab, &a->cfg.settings);
+    grab_set_focus(&a->grab, (flags & SDL_WINDOW_INPUT_FOCUS) != 0);
+    grab_set_fullscreen(&a->grab, a->st.fullscreen);
     a->st.renderer_name = SDL_GetRendererName(renderer);
 
     Uint32 base = SDL_RegisterEvents(3);
@@ -1398,8 +1459,6 @@ void app_destroy(app *a) {
     close_probe(a);
     devscan_watch_stop(a->watch);
     devscan_free(&a->devs);
-    if (a->cursor_hidden)
-        SDL_ShowCursor();
     config_free(&a->cfg);
     free(a);
 }

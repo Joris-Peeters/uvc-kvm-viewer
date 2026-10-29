@@ -5,6 +5,7 @@ unit_tests = {
   'config': ['../src/config.c', '../src/inidoc.c', '../src/util.c', '../src/input/keymap.c'],
   'format': ['../src/dev/format.c'],
   'keymap': ['../src/input/keymap.c'],
+  'grab': ['../src/input/grab.c', '../src/config.c', '../src/inidoc.c', '../src/util.c', '../src/input/keymap.c'],
   'input': ['../src/input/input.c', '../src/dev/ch9329.c', '../src/dev/ch9329_proto.c', '../src/dev/serial.c'],
 }
 

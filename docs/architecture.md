@@ -28,9 +28,9 @@ Rules:
   shortcut list all go through the table in `actions.c`. A command that exists in two places
   is a bug.
 - **Pure logic stays separate from I/O.** Protocol encoding, INI parsing, keymaps, mouse
-  mapping and format selection are plain functions without side effects, so they can be unit
-  tested without hardware. `ch9329_proto.c` (encoding) next to `ch9329.c` (I/O thread) is the
-  pattern to follow.
+  mapping, the capture policy and format selection are plain functions without side effects,
+  so they can be unit tested without hardware. `ch9329_proto.c` (encoding) next to `ch9329.c`
+  (I/O thread) is the pattern to follow.
 - **Input never waits on video.** No lock or queue is shared between the input path and the
   video path.
 
@@ -53,6 +53,7 @@ Rules:
 | `src/dev/ch9329.c/.h` | CH9329 I/O thread: input queue, replies, link state, baud probing, USB switch |
 | `src/dev/ch9329_proto.c/.h` | CH9329 frame encoding and parsing. Pure |
 | `src/dev/serial.c/.h` | Raw serial port setup |
+| `src/input/grab.c/.h` | The capture policy: Released, Captured or Exclusive, from the settings, window mode, focus, overlays, the host key and clicks. Pure: `update_capture()` in `app.c` applies it, and is the only caller of SDL's keyboard grab, relative mouse and cursor functions |
 | `src/input/input.c/.h` | SDL keyboard and mouse events → host key handling, HID usages, absolute or relative mouse inside the video rect |
 | `src/input/keymap.c/.h` | Character → key and modifiers, one table per target layout. Pure |
 | `src/input/paste.c/.h` | The paste job: feeds keys to the CH9329 at its pace, reports progress, cancels |
@@ -93,7 +94,8 @@ not picked up in time is overwritten, so there is never a backlog.
 
 ## Data flow
 
-**Input:** SDL event → `input` (host key check, then key usage or mouse mapping) →
+**Input:** SDL event → `input` (host key check, then key usage or mouse mapping), sent only
+while `grab` says the target is captured →
 `ch9329_key()` / `ch9329_mouse_*()` → CH9329 queue → I/O thread → serial port. None of these
 steps waits for anything.
 
@@ -124,7 +126,7 @@ the capture card or the serial adapter is unplugged.
 
 - Pure modules get unit tests in `tests/`, one executable per module, registered in
   `tests/meson.build`: `ch9329_proto`, `inidoc`, `config`, `keymap`, `input` (mouse mapping,
-  key routing, host key), `format`.
+  key routing, host key), `grab` (capture transitions), `format`.
 - Device modules are tested by hand with the hardware. See "Testing with hardware" in
   `CLAUDE.md` and [hardware.md](hardware.md).
 

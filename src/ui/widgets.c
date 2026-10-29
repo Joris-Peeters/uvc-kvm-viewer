@@ -151,6 +151,16 @@ void widget_label(mu_Context *ctx, const char *text, mu_Color color) {
     ctx->style->colors[MU_COLOR_TEXT] = saved;
 }
 
+void widget_chip(mu_Context *ctx, const char *id, const char *text, mu_Color color) {
+    mu_Id mid = mu_get_id(ctx, id, (int)strlen(id)); // also makes it the last control
+    mu_Rect r = mu_layout_next(ctx);
+    mu_update_control(ctx, mid, r, 0);
+    mu_Color saved = ctx->style->colors[MU_COLOR_TEXT];
+    ctx->style->colors[MU_COLOR_TEXT] = color;
+    mu_draw_control_text(ctx, text, r, MU_COLOR_TEXT, 0);
+    ctx->style->colors[MU_COLOR_TEXT] = saved;
+}
+
 void widget_text(mu_Context *ctx, const char *text, mu_Color color) {
     mu_Color saved = ctx->style->colors[MU_COLOR_TEXT];
     ctx->style->colors[MU_COLOR_TEXT] = color;
@@ -176,7 +186,10 @@ void widget_tooltip(mu_Context *ctx, const char *text) {
     int pad = ctx->style->padding;
     int w = widget_text_width(ctx, text) + 4 * pad;
     int h = ctx->text_height(ctx->style->font) + 4 * pad;
-    mu_Rect r = mu_rect(anchor.x, anchor.y + anchor.h + pad, w, h);
+    // Kept inside the panel of the control, so it does not run off the window's right edge.
+    mu_Rect panel = mu_get_current_container(ctx)->rect;
+    int x = mu_max(mu_min(anchor.x, panel.x + panel.w - w - pad), panel.x + pad);
+    mu_Rect r = mu_rect(x, anchor.y + anchor.h + pad, w, h);
     if (widget_begin_panel(ctx, "!tooltip", r, WIDGET_PANEL_TOAST)) {
         mu_bring_to_front(ctx, mu_get_current_container(ctx));
         mu_layout_row(ctx, 1, (int[]){-1}, 0);

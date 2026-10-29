@@ -46,6 +46,9 @@ bool widget_button(mu_Context *ctx, const char *label, bool enabled);
 // A label in a colour.
 void widget_label(mu_Context *ctx, const char *text, mu_Color color);
 
+// A label in a colour that has an id, so that widget_tooltip works on it.
+void widget_chip(mu_Context *ctx, const char *id, const char *text, mu_Color color);
+
 // Wrapped text across the panel, in a colour.
 void widget_text(mu_Context *ctx, const char *text, mu_Color color);
 

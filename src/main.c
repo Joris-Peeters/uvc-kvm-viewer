@@ -60,6 +60,8 @@ int main(int argc, char **argv)
     // adds a copy per frame and blurs at fractional scales. Prefer Wayland anyway. The
     // SDL_VIDEO_DRIVER environment variable still overrides this.
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
+    // Exclusive capture sends Alt+Tab to the target too. The host key is the way out.
+    SDL_SetHint(SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED, "0");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         SDL_Log("SDL_Init: %s", SDL_GetError());
         return 1;

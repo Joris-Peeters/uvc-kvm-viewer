@@ -23,8 +23,8 @@ static const char *const host_names[] = {"rctrl", "ralt", "rgui", "menu"};
 static const char *const host_labels[] = {"Right Ctrl", "Right Alt", "Right Super", "Menu"};
 static const char *const mouse_names[] = {"absolute", "relative"};
 static const char *const mouse_labels[] = {"Absolute", "Relative"};
-static const char *const grab_names[] = {"never", "fullscreen", "always"};
-static const char *const grab_labels[] = {"Never", "In fullscreen", "Always"};
+static const char *const exclusive_names[] = {"never", "fullscreen", "always"};
+static const char *const exclusive_labels[] = {"Never", "In fullscreen", "Always"};
 
 #define BOOL(g, k, l) {g, #k, l, OPT_BOOL, offsetof(settings, k), bool_names, nullptr, 2}
 #define CHOICE(g, k, l, n, ls) {g, #k, l, OPT_CHOICE, offsetof(settings, k), n, ls, COUNT(n)}
@@ -36,11 +36,12 @@ const config_option config_options[] = {
     BOOL("General", notifications, "Show notifications"),
     CHOICE("Input", host_key, "Host key", host_names, host_labels),
     CHOICE("Input", mouse_mode, "Default mouse mode", mouse_names, mouse_labels),
-    BOOL("Input", hide_cursor, "Hide host cursor in absolute mode"),
-    CHOICE("Input", system_shortcuts, "Send system keys (Super, Alt+Tab)", grab_names, grab_labels),
     // The choices come from the keymap list.
     {"Input", "target_layout", "Target keyboard layout, for paste", OPT_CHOICE, offsetof(settings, target_layout),
      nullptr, nullptr, 0},
+    CHOICE("Capture", exclusive_capture, "Exclusive capture (desktop shortcuts)", exclusive_names, exclusive_labels),
+    BOOL("Capture", capture_on_focus, "Capture when the window gets focus"),
+    BOOL("Capture", hide_cursor, "Hide host cursor (absolute mouse)"),
     BOOL("Audio", audio, "Play the capture card's audio"),
 };
 const int config_noptions = COUNT(config_options);
@@ -80,7 +81,8 @@ void settings_defaults(settings *s) {
         .host_key = HOST_KEY_RCTRL,
         .mouse_mode = MOUSE_ABSOLUTE,
         .hide_cursor = false,
-        .system_shortcuts = GRAB_FULLSCREEN,
+        .exclusive_capture = EXCLUSIVE_FULLSCREEN,
+        .capture_on_focus = false,
         .target_layout = keymap_find("us"),
         .audio = true,
     };
@@ -146,7 +148,7 @@ static void settings_from_section(settings *s, const inidoc_section *sec) {
 }
 
 // Settings older versions had. They are dropped rather than kept as unknown keys.
-static const char *const removed_settings[] = {"paste_confirm_above"};
+static const char *const removed_settings[] = {"paste_confirm_above", "system_shortcuts"};
 
 static void settings_to_section(settings *s, inidoc_section *sec) {
     for (int i = 0; i < COUNT(removed_settings); i++)

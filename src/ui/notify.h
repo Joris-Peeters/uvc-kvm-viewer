@@ -14,7 +14,15 @@
 typedef enum { NOTE_INFO, NOTE_ERROR } note_level;
 
 // Keys let a message replace an earlier one of the same kind, such as paste progress.
-typedef enum { NOTE_KEY_NONE, NOTE_KEY_PASTE, NOTE_KEY_MOUSE, NOTE_KEY_LINK, NOTE_KEY_CAPTURE, NOTE_KEY_USB } note_key;
+typedef enum {
+    NOTE_KEY_NONE,
+    NOTE_KEY_PASTE,
+    NOTE_KEY_MOUSE,
+    NOTE_KEY_LINK,
+    NOTE_KEY_CAPTURE, // the video
+    NOTE_KEY_USB,
+    NOTE_KEY_GRAB, // keyboard and mouse capture
+} note_key;
 
 typedef struct {
     char text[200];

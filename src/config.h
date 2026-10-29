@@ -13,7 +13,7 @@
 enum { TOOLBAR_NEVER, TOOLBAR_WINDOWED, TOOLBAR_ALWAYS };
 enum { HOST_KEY_RCTRL, HOST_KEY_RALT, HOST_KEY_RGUI, HOST_KEY_MENU };
 enum { MOUSE_ABSOLUTE, MOUSE_RELATIVE };
-enum { GRAB_NEVER, GRAB_FULLSCREEN, GRAB_ALWAYS };
+enum { EXCLUSIVE_NEVER, EXCLUSIVE_FULLSCREEN, EXCLUSIVE_ALWAYS };
 
 // Choices are ints holding the enum values above, so the option table can describe them all.
 typedef struct {
@@ -24,7 +24,8 @@ typedef struct {
     int host_key;
     int mouse_mode;
     bool hide_cursor;
-    int system_shortcuts;
+    int exclusive_capture; // when desktop shortcuts go to the target too
+    bool capture_on_focus;
     int target_layout; // keymap index
     bool audio;
 } settings;

@@ -67,18 +67,30 @@ void view_toolbar(app *a, mu_Context *ctx) {
         if (all[i].id != ACTION_USB_SWITCH || app_can(a, ACTION_USB_SWITCH))
             buttons[nbuttons++] = all[i];
 
-    // Status on the right: lock LEDs, link state, capture mode.
+    // Status on the right: capture, lock LEDs, link state, video mode.
     bool link_ok = s->link.link == CH9329_LINK_OK;
     const char *link = link_ok ? "Link OK" : s->link_was_ok ? "Link lost" : "Link waiting";
     char mode[64], fourcc[5];
     snprintf(mode, sizeof mode, "%dx%d %s %.0f fps", s->capture.width, s->capture.height,
              format_name(s->capture.fourcc, fourcc), (double)s->capture.fps);
 
+    // Capture: the state, and in the tooltip what it means and which keys change it.
+    static const char *const grab_words[] = {"Released", "Captured", "Exclusive"};
+    static const char *const grab_tips[] = {
+        "Keyboard and mouse stay with this computer. Click the video to capture.",
+        "Keyboard and mouse go to the target, desktop shortcuts stay here. %s releases, %s+G makes it exclusive.",
+        "Keyboard, mouse and desktop shortcuts go to the target. %s releases, %s+G makes it captured.",
+    };
+    int grab_w = 0;
+    for (int i = 0; i < 3; i++) // the widest, so the status does not move when it changes
+        grab_w = mu_max(grab_w, widget_text_width(ctx, grab_words[i]));
+
     cells c = {0};
     for (int i = 0; i < nbuttons; i++)
         cell(&c, button_width(ctx, buttons[i].label));
     int spacer = c.n;
     cell(&c, 0);
+    cell(&c, grab_w + ctx->style->padding * 3);
     for (int i = 0; i < 3; i++)
         cell(&c, widget_text_width(ctx, "Caps") + ctx->style->padding * 2);
     cell(&c, widget_text_width(ctx, link) + ctx->style->padding * 3);
@@ -93,6 +105,14 @@ void view_toolbar(app *a, mu_Context *ctx) {
     for (int i = 0; i < nbuttons; i++)
         action_button(a, ctx, buttons[i].id, buttons[i].label);
     mu_label(ctx, "");
+
+    char tip[160];
+    snprintf(tip, sizeof tip, grab_tips[s->grab], s->host_name, s->host_name);
+    mu_Color grab_color = s->grab == GRAB_EXCLUSIVE  ? WIDGET_COLOR_OK
+                          : s->grab == GRAB_RELEASED ? WIDGET_COLOR_DIM
+                                                     : ctx->style->colors[MU_COLOR_TEXT];
+    widget_chip(ctx, "!grab", grab_words[s->grab], grab_color);
+    widget_tooltip(ctx, tip);
 
     static const char *const leds[] = {"Num", "Caps", "Scrl"};
     static const ch9329_led bits[] = {CH9329_LED_NUM, CH9329_LED_CAPS, CH9329_LED_SCROLL};
